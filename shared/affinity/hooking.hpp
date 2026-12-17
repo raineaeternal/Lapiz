@@ -1,6 +1,6 @@
 #include "affinity.hpp"
 
-#include "beatsaber-hook/shared/safeptr.hpp"
+#include "beatsaber-hook/safeptr.hpp"
 
 #ifdef MAKE_AFFINITY_HOOK
 #error "MAKE_AFFINITY_HOOK already defined! Undefine it before including hooking.hpp!"

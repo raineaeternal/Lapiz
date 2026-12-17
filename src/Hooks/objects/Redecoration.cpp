@@ -85,7 +85,7 @@
 #include "Zenject/FactorySubContainerBinder_3.hpp"
 #include "Zenject/MemoryPoolIdInitialSizeMaxSizeBinder_1.hpp"
 
-#include "beatsaber-hook/shared/listw.hpp"
+#include "beatsaber-hook/listw.hpp"
 
 #include "objects/RedecoratorRegistration.hpp"
 #include "objects/ObjectDiffuser.hpp"

@@ -1,0 +1,165 @@
+{
+  "$schema": "https://raw.githubusercontent.com/QuestPackageManager/QPM.Package/refs/heads/main/qpm.shared.schema.json",
+  "config": {
+    "configVersion": "2.0.0",
+    "id": "lapiz",
+    "version": "0.3.8",
+    "additionalData": {
+      "description": "Zenject utilities for Beat Saber on Quest",
+      "author": "",
+      "license": "",
+      "url": "https://github.com/raineaeternal/Lapiz"
+    },
+    "workspace": {
+      "scripts": {
+        "build": [
+          "python ./extern/includes/mod-scripts/build.py $0:?"
+        ],
+        "copy": [
+          "qpm2 s build",
+          "python ./extern/includes/mod-scripts/cpy.py $0:?"
+        ],
+        "debug": [
+          "python ./extern/includes/mod-scripts/dbg.py $0:?"
+        ],
+        "log": [
+          "python ./extern/includes/mod-scripts/log.py $0:?"
+        ],
+        "profile": [
+          "python ./extern/includes/mod-scripts/profile.py $0:?"
+        ],
+        "qmod": [
+          "qpm2 qmod zip $0:?"
+        ],
+        "restart": [
+          "python ./extern/includes/mod-scripts/restart.py $0:?"
+        ],
+        "tests": [
+          "qpm2 qmod manifest --offline",
+          "cmake -P cmake/test-manifest.cmake",
+          "qpm2 qmod zip test-lapiz --import build/mod.tests.json $0:?"
+        ]
+      },
+      "ndk": "^30.0.16248370",
+      "outBinaries": [
+        "build/liblapiz.so"
+      ],
+      "toolchainOut": "toolchain.json",
+      "cmake": true
+    },
+    "qmod": {
+      "output": "Lapiz.qmod",
+      "template": "mod.template.json",
+      "searchDirs": [
+        "./build",
+        "./extern/libs"
+      ],
+      "includeFiles": [],
+      "id": "lapiz"
+    },
+    "dependencies": {
+      "beatsaber-hook": {
+        "versionRange": "^10.0.0",
+        "qmod": "required"
+      },
+      "bs-cordl": {
+        "versionRange": "^4700.0.0",
+        "qmod": "none"
+      },
+      "custom-types": {
+        "versionRange": "^1.1.0",
+        "qmod": "required"
+      },
+      "flamingo": {
+        "versionRange": "^1.3.3",
+        "qmod": "required"
+      },
+      "paper2_scotland2": {
+        "versionRange": "^4.8.1",
+        "qmod": "required"
+      }
+    },
+    "devDependencies": {
+      "mod-scripts": {
+        "versionRange": "^1.0.4",
+        "qmod": "none"
+      },
+      "scotland2": {
+        "versionRange": "^0.1.10",
+        "qmod": "none"
+      }
+    },
+    "dependenciesDirectory": "extern",
+    "sharedDirectory": "shared"
+  },
+  "restoredDependencies": {
+    "beatsaber-hook": {
+      "restoredVersion": "10.0.0",
+      "qpkgChecksum": "8044cb3c1bac4959443e696d618f9974a2e42aecc4f5d663ec4c275b2d69b532",
+      "restoredBinaries": [
+        "build/libbeatsaber-hook.so"
+      ],
+      "restoredEnv": {}
+    },
+    "bs-cordl": {
+      "restoredVersion": "4700.0.0",
+      "qpkgChecksum": "e232563822580a2a8d4ff6f665acfb5657ceaafc8c1641e12a4a6abd469f7e2a",
+      "restoredBinaries": [],
+      "restoredEnv": {
+        "QMOD_GAME_ID": "com.beatgames.beatsaber",
+        "QMOD_GAME_VERSION": "1.47.0_38915"
+      }
+    },
+    "custom-types": {
+      "restoredVersion": "1.1.0",
+      "qpkgChecksum": "8f71f446e09d9f32e8721564c63aabf7736508de3221bfdc776d6894c47f3614",
+      "restoredBinaries": [
+        "build/libcustom-types.so"
+      ],
+      "restoredEnv": {}
+    },
+    "flamingo": {
+      "restoredVersion": "1.3.3",
+      "qpkgChecksum": "0e0e706fd3130af5930d04a264289c05ad3dde14d8a75d63de8b7d3e31f02eac",
+      "restoredBinaries": [
+        "build/libflamingo.so"
+      ],
+      "restoredEnv": {}
+    },
+    "fmt": {
+      "restoredVersion": "12.2.1",
+      "qpkgChecksum": "918012cba1ed2c388ffab91a7bf66e101d0afea8581f0aad9d971097f4217e7d",
+      "restoredBinaries": [],
+      "restoredEnv": {}
+    },
+    "libil2cpp": {
+      "restoredVersion": "39.0.1",
+      "qpkgChecksum": "d842433f7b4674588bbb10cd269914390b2c2baa4d99e99d0cb2133e997305df",
+      "restoredBinaries": [],
+      "restoredEnv": {}
+    },
+    "mod-scripts": {
+      "restoredVersion": "1.0.4",
+      "qpkgChecksum": "aa6df48f2cdef33e615d2b778851c39ed37165bf230cae860b1ccbee57d799f4",
+      "restoredBinaries": [],
+      "restoredEnv": {}
+    },
+    "paper2_scotland2": {
+      "restoredVersion": "4.8.1",
+      "qpkgChecksum": "da6439e3f0f09384cdcf95ee5329ad990ae8d0f96b0e661b093231a955b21f75",
+      "restoredBinaries": [
+        "build/arm64-v8a/libpaper2_scotland2.so"
+      ],
+      "restoredEnv": {}
+    },
+    "scotland2": {
+      "restoredVersion": "0.1.10",
+      "qpkgChecksum": "3588cd163e5cf7c6dd00e2a09d314fe0fd91f1224c47c27d79a5a7ba636804dd",
+      "restoredBinaries": [
+        "build/libsl2.so"
+      ],
+      "restoredEnv": {}
+    }
+  },
+  "env": {}
+}

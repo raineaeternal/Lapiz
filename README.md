@@ -10,42 +10,57 @@ Lapiz is a library that abstracts the more difficult and tedious parts of [Zenje
 
 Probably! There might be mods that require it and uses its providers or its features to make their mod work!
 
+## Building
+
+Use QPM2, CMake, Ninja and the Android NDK specified in `qpm2.json`.
+
+```sh
+qpm2 ndk resolve
+qpm2 restore
+qpm2 qmod zip
+```
+
+The release package is `Lapiz.qmod`. Run `qpm2 s tests` to package the existing on-device tests separately.
+
 ## For Developers
 
 Zenject can be tedious to do in C++, especially if you don't know how to do this stuff. If you need help, please do send a message in #quest-mod-dev in [BSMG](discord.gg/beatsabermods) and I will get back to you as soon as I'm able.
 
-With that out of the way, this is how you use Zenject through Lapiz.
-
-First, you'll need an installer class. To do this, we'll use Custom Types.
+Add Lapiz as a direct QPM2 dependency along with beatsaber-hook, bs-cordl and custom-types. In `late_load()`, initialize IL2CPP, register your custom types, then tell Lapiz to install `MenuInstaller` when the menu loads.
 
 ```cpp
-#include "custom-types/shared/macros.hpp"
-#include "Zenject/IInstaller.hpp"
+#include "beatsaber-hook/api.hpp"
+#include "custom-types/macros.hpp"
+#include "custom-types/register.hpp"
+#include "lapiz/zenject/Zenjector.hpp"
+#include "lapiz/zenject/Location.hpp"
+#include "Zenject/Installer.hpp"
 
-DECLARE_CLASS_CODEGEN_INTERFACES(Lapiz, MenuInstaller, Zenject::IInstaller*) {
-    DECLARE_OVERRIDE_METHOD();
-    DECLARE_OVERRIDE_METHOD();
+DECLARE_CLASS_CODEGEN(Example, MenuInstaller, ::Zenject::Installer) {
+    DECLARE_OVERRIDE_METHOD_MATCH(void, InstallBindings, &::Zenject::InstallerBase::InstallBindings);
+    DECLARE_DEFAULT_CTOR();
 };
+
+DEFINE_TYPE(Example, MenuInstaller);
+
+void Example::MenuInstaller::InstallBindings() {
+    auto container = get_Container();
+    // Add your menu bindings here.
+}
+
+extern "C" __attribute__((visibility("default"))) void late_load() {
+    i2c::functions::initialize();
+    custom_types::Register::AutoRegister();
+    auto zenjector = Lapiz::Zenject::Zenjector::Get();
+    zenjector->Install<Example::MenuInstaller*>(Lapiz::Zenject::Location::Menu);
+}
 ```
 
-To properly install the installer class we just made, you need to use the first of these provided install methods.
+For a small binding, omit the `MenuInstaller` class and replace the `Install` call in `late_load()` with a callback.
 
 ```cpp
-#include "Lapiz/Zenjector.hpp"
-#include "Lapiz/Location.hpp"
-#include "installers/MenuInstaller.hpp"
-
-// First you need to get a Zenjector instance.
-auto zenjector = Zenjector::Get();
-
-// Used together with an installer class
-zenjector->Install<Lapiz::MenuInstaller*>(Location::Menu);
-
-// Used as a standalone installer for smaller things, to reduce file clutter.
-zenjector->Install(Location::Menu, [](Zenject::DiContainer* container){
-    // container-> is used to access the DiContainer address,
-    // where you can install anything you need.
-    container->BindInterfaceAndSelfTo<Lapiz::MenuInstaller*>()->AsSingle();
+zenjector->Install(Lapiz::Zenject::Location::Menu, [](::Zenject::DiContainer* container) {
+    // Add your menu bindings here.
 });
 ```
 

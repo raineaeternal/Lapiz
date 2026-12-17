@@ -1,6 +1,6 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "macros.hpp"
 #include "UnityEngine/Object.hpp"
 

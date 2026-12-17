@@ -1,6 +1,6 @@
 #pragma once
 
-#include "beatsaber-hook/shared/hooking.hpp"
+#include "beatsaber-hook/hooking.hpp"
 
 class Hooks {
    private:

@@ -7,7 +7,7 @@
 #include "zenject/internal/InstallSet.hpp"
 #include "Zenject/SceneDecoratorContext.hpp"
 
-#include "scotland2/shared/modloader.h"
+#include "scotland2/modloader.h"
 
 namespace Lapiz::Zenject {
     static ZenjectManager instance;

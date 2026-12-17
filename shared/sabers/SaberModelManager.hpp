@@ -1,6 +1,6 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "Zenject/ILateTickable.hpp"
 #include "System/IDisposable.hpp"
 
@@ -10,7 +10,7 @@
 #include "System/Collections/Generic/Dictionary_2.hpp"
 #include "../macros.hpp"
 
-#include "beatsaber-hook/shared/callback.hpp"
+#include "beatsaber-hook/callback.hpp"
 
 namespace Lapiz::Sabers { class SaberModelManager; }
 

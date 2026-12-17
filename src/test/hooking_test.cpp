@@ -2,7 +2,7 @@
 
 #include "System/String.hpp"
 
-#include "beatsaber-hook/shared/hooking.hpp"
+#include "beatsaber-hook/hooking.hpp"
 
 #include "GlobalNamespace/SaberManager.hpp"
 #include "GlobalNamespace/SaberClashEffect.hpp"

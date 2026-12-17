@@ -2,8 +2,8 @@
 #include "tests.hpp"
 #include "utilities/logging.hpp"
 
-#include "scotland2/shared/modloader.h"
-#include "custom-types/shared/register.hpp"
+#include "scotland2/modloader.h"
+#include "custom-types/register.hpp"
 
 static modloader::ModInfo modInfo{MOD_ID, VERSION, 0};
 

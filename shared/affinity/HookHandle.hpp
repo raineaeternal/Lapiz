@@ -1,17 +1,17 @@
 #pragma once
 
-#include "flamingo/shared/hook-data.hpp"
-#include "flamingo/shared/hook-metadata.hpp"
-#include "flamingo/shared/installer.hpp"
+#include "flamingo/hook-data.hpp"
+#include "flamingo/hook-metadata.hpp"
+#include "flamingo/installer.hpp"
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "System/Object.hpp"
 #include "System/IDisposable.hpp"
 
 #include "Zenject/DiContainer.hpp"
 #include "Zenject/IInitializable.hpp"
 
-#include "beatsaber-hook/shared/safeptr.hpp"
+#include "beatsaber-hook/safeptr.hpp"
 #include "objects/RedecoratorRegistration.hpp"
 
 #include <functional>

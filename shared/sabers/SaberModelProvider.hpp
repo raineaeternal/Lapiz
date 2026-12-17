@@ -1,6 +1,6 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "SaberModelRegistration.hpp"
 #include "Zenject/DiContainer.hpp"
 #include "GlobalNamespace/SaberManager.hpp"
@@ -10,7 +10,7 @@
 #include "System/Collections/Generic/HashSet_1.hpp"
 #include "System/IDisposable.hpp"
 
-#include "beatsaber-hook/shared/listw.hpp"
+#include "beatsaber-hook/listw.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(Lapiz::Sabers, SaberModelProvider, System::Object, System::IDisposable*) {
     DECLARE_INSTANCE_FIELD(::Zenject::DiContainer*, _container);

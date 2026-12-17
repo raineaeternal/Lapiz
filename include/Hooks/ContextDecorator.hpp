@@ -8,8 +8,8 @@
 #include "Zenject/MonoInstaller.hpp"
 #include "System/Type.hpp"
 
-#include "beatsaber-hook/shared/listw.hpp"
-#include "beatsaber-hook/shared/callback.hpp"
+#include "beatsaber-hook/listw.hpp"
+#include "beatsaber-hook/callback.hpp"
 
 namespace Lapiz::Zenject::Internal {
     class ContextDecorator {

@@ -12,9 +12,9 @@
 #include "UnityEngine/EventSystems/RaycastResult.hpp"
 #include "UnityEngine/Camera.hpp"
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 
-#include "beatsaber-hook/shared/listw.hpp"
+#include "beatsaber-hook/listw.hpp"
 
 namespace Lapiz::Zenject::ZenjectExtensions {
     /// @brief Binds a view controller to the container.
