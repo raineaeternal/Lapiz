@@ -17,7 +17,7 @@
 #include "Zenject/AddToNewGameObjectComponentProvider.hpp"
 #include "Zenject/IProvider.hpp"
 
-#include "custom-types/shared/delegate.hpp"
+#include "custom-types/delegate.hpp"
 #include "System/Action_2.hpp"
 #include "System/Func_3.hpp"
 #include "System/Type.hpp"

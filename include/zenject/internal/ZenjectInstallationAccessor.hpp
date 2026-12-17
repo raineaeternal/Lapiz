@@ -4,7 +4,7 @@
 #include "Zenject/InstallerBase.hpp"
 #include "System/Type.hpp"
 
-#include "beatsaber-hook/shared/listw.hpp"
+#include "beatsaber-hook/listw.hpp"
 
 namespace Lapiz::Zenject::Internal {
     class ZenjectInstallationAccessor {

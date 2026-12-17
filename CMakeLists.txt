@@ -1,16 +1,40 @@
-# include some defines automatically made by qpm
-include(qpm_defines.cmake)
+cmake_minimum_required(VERSION 3.22)
 
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/qpm2.json" QPM_MANIFEST)
+string(JSON COMPILE_ID GET "${QPM_MANIFEST}" id)
+string(JSON MOD_VERSION GET "${QPM_MANIFEST}" version)
+string(JSON SHARED_DIR GET "${QPM_MANIFEST}" sharedDirectory)
+# Preserve the modloader ID used by existing Lapiz installations.
+set(MOD_ID "Lapiz")
 
-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
+    if(NOT DEFINED CMAKE_ANDROID_NDK)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ndkpath.txt")
+            file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/ndkpath.txt" CMAKE_ANDROID_NDK LIMIT_COUNT 1)
+        elseif(DEFINED ENV{ANDROID_NDK_HOME})
+            set(CMAKE_ANDROID_NDK "$ENV{ANDROID_NDK_HOME}")
+        elseif(DEFINED ENV{ANDROID_NDK_LATEST_HOME})
+            set(CMAKE_ANDROID_NDK "$ENV{ANDROID_NDK_LATEST_HOME}")
+        else()
+            message(FATAL_ERROR "Run qpm2 ndk resolve or set ANDROID_NDK_HOME before building")
+        endif()
+    endif()
+    file(TO_CMAKE_PATH "${CMAKE_ANDROID_NDK}" CMAKE_ANDROID_NDK)
+    set(CMAKE_TOOLCHAIN_FILE "${CMAKE_ANDROID_NDK}/build/cmake/android.toolchain.cmake")
+endif()
+set(ANDROID_PLATFORM 24)
+set(ANDROID_ABI arm64-v8a)
+set(ANDROID_STL c++_static)
+set(ANDROID_USE_LEGACY_TOOLCHAIN_FILE OFF)
 
-cmake_minimum_required(VERSION 3.21)
 project(${COMPILE_ID})
+include(cmake/qpm-toolchain.cmake)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
 
 # c++ standard
 set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_STANDARD_REQUIRED 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # define that stores the actual source directory
 set(SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -38,11 +62,7 @@ function(shared_setup TARGET)
 
     target_link_libraries(${TARGET} PRIVATE -llog)
 
-    # add extern stuff like libs and other includes, using the target's own compile id
-    set(OLD_COMPILE_ID ${COMPILE_ID})
-    set(COMPILE_ID ${TARGET})
-    include(extern.cmake)
-    set(COMPILE_ID ${OLD_COMPILE_ID})
+    qpm_apply_toolchain(${TARGET})
 
     add_custom_command(
         TARGET ${TARGET}
@@ -55,8 +75,8 @@ function(shared_setup TARGET)
 endfunction()
 
 # recursively get all src files, excluding src/test which is built as its own test library below
-RECURSE_FILES(cpp_file_list ${SOURCE_DIR}/*.cpp)
-RECURSE_FILES(c_file_list ${SOURCE_DIR}/*.c)
+file(GLOB_RECURSE cpp_file_list CONFIGURE_DEPENDS ${SOURCE_DIR}/*.cpp)
+file(GLOB_RECURSE c_file_list CONFIGURE_DEPENDS ${SOURCE_DIR}/*.c)
 list(FILTER cpp_file_list EXCLUDE REGEX "${SOURCE_DIR}/test/.*")
 list(FILTER c_file_list EXCLUDE REGEX "${SOURCE_DIR}/test/.*")
 
@@ -68,8 +88,8 @@ shared_setup(${COMPILE_ID})
 # Create test target: a separate mod that links against ${COMPILE_ID} and exercises it at runtime
 set(TEST_ID test-${COMPILE_ID})
 
-RECURSE_FILES(cpp_test_list ${SOURCE_DIR}/test/*.cpp)
-RECURSE_FILES(c_test_list ${SOURCE_DIR}/test/*.c)
+file(GLOB_RECURSE cpp_test_list CONFIGURE_DEPENDS ${SOURCE_DIR}/test/*.cpp)
+file(GLOB_RECURSE c_test_list CONFIGURE_DEPENDS ${SOURCE_DIR}/test/*.c)
 
 add_library(${TEST_ID} SHARED ${cpp_test_list} ${c_test_list})
 

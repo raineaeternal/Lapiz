@@ -1,7 +1,7 @@
 #include "tests.hpp"
 #include <algorithm>
 
-#include "beatsaber-hook/shared/hooking.hpp"
+#include "beatsaber-hook/hooking.hpp"
 
 #include "GlobalNamespace/GameCoreSceneSetup.hpp"
 #include "GlobalNamespace/GameplayCoreSceneSetupData.hpp"
@@ -13,7 +13,7 @@
 #include "zenject/Zenjector.hpp"
 #include "zenject/Location.hpp"
 #include "utilities/MainThreadScheduler.hpp"
-#include "scotland2/shared/modloader.h"
+#include "scotland2/modloader.h"
 
 namespace {
     std::vector<safe_ptr<Lapiz::Affinity::HookHandle*>> liveHandles;

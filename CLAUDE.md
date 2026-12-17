@@ -4,7 +4,7 @@ Quest (Android/il2cpp) Beat Saber mod library exposing Zenject DI utilities to o
 
 ## Build
 
-CMake + Ninja, targeting `arm64-v8a` via the Android NDK. `qpm_defines.cmake` needs an NDK path, resolved in this order: `-DCMAKE_ANDROID_NDK`, `./ndkpath.txt`, `$ANDROID_NDK_HOME`, `$ANDROID_NDK_LATEST_HOME`.
+CMake + Ninja, targeting `arm64-v8a` via the Android NDK. Run `qpm2 restore` to generate `toolchain.json`. CMake needs an NDK path, resolved in this order: `-DCMAKE_ANDROID_NDK`, `./ndkpath.txt`, `$ANDROID_NDK_HOME`, `$ANDROID_NDK_LATEST_HOME`.
 
 ```sh
 export ANDROID_NDK_HOME=/path/to/ndk
@@ -22,7 +22,7 @@ Modeled on `beatsaber-hook`'s `src/tests` pattern. Lives entirely in `src/test/`
 - `tests.hpp` — `TEST(name)` registers a function into a global `tests` vector (via `__attribute__((constructor))`); `LOG_OK`/`LOG_FAIL` wrap the existing `INFO`/`ERROR` logging macros.
 - `main.cpp` — the `test-lapiz` mod's own `setup`/`late_load` exports; `late_load()` runs every registered `TEST()`, catching exceptions per-test.
 - Test files freely use Lapiz's affinity hook macros (`MAKE_AFFINITY_HOOK`, `MAKE_AFFINITY_HOOK_INJECTED`) and can install them onto a live Zenject container from inside a `TEST()` — see `gamecore_hook_test.cpp`.
-- `mod.tests.json` packages `test-lapiz` as its own installable qmod, bundling the locally-built `liblapiz.so` directly as a `modFiles` entry (not a qpm dependency/download) so it always runs against the build you just made. Zip it with the `tests` qpm workspace script (`qpm.json`).
+- `mod.tests.json` packages `test-lapiz` as its own installable qmod, bundling the locally-built `liblapiz.so` directly as a `modFiles` entry (not a qpm dependency/download) so it always runs against the build you just made. Zip it with `qpm2 s tests` (`qpm2.json`).
 - These are **on-device** tests: no host-side test runner exists or is practical, since everything depends on live il2cpp/Zenject game state. Compiling + linking is the only thing verifiable off-device; actually observing pass/fail requires deploying to a Quest and reading logcat.
 
 ### `Zenjector::Get()` self-initializes — don't add your own init boilerplate

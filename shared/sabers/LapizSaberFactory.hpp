@@ -1,10 +1,10 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "LapizSaber.hpp"
 
 #include "../macros.hpp"
-#include "beatsaber-hook/shared/callback.hpp"
+#include "beatsaber-hook/callback.hpp"
 
 DECLARE_CLASS_CODEGEN(Lapiz::Sabers, LapizSaberFactory, System::Object) {
     DECLARE_INSTANCE_FIELD_PRIVATE(::Zenject::DiContainer*, _container);

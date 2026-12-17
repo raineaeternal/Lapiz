@@ -1,10 +1,10 @@
 #pragma once
 
 #include "../_config.h"
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "GlobalNamespace/SaberModelController.hpp"
 
-#include "beatsaber-hook/shared/safeptr.hpp"
+#include "beatsaber-hook/safeptr.hpp"
 
 namespace Lapiz::Sabers {
     class LAPIZ_EXPORT SaberModelRegistration {

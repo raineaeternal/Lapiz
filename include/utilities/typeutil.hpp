@@ -1,7 +1,7 @@
 #pragma once
 
-#include "beatsaber-hook/shared/arrayw.hpp"
-#include "beatsaber-hook/shared/types.hpp"
+#include "beatsaber-hook/arrayw.hpp"
+#include "beatsaber-hook/types.hpp"
 
 namespace TypeUtil {
 

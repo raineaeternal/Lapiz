@@ -1,6 +1,6 @@
 #pragma once
 
-#include "custom-types/shared/macros.hpp"
+#include "custom-types/macros.hpp"
 #include "macros.hpp"
 #include "GlobalNamespace/SaberClashChecker.hpp"
 #include "GlobalNamespace/SaberManager.hpp"
@@ -9,8 +9,8 @@
 #include "Zenject/DiContainer.hpp"
 #include "sabers/LapizSaberFactory.hpp"
 
-#include "beatsaber-hook/shared/listw.hpp"
-#include "beatsaber-hook/shared/callback.hpp"
+#include "beatsaber-hook/listw.hpp"
+#include "beatsaber-hook/callback.hpp"
 
 DECLARE_CLASS_CODEGEN_INTERFACES(Lapiz::Sabers::Effects, LapizSaberClashChecker, GlobalNamespace::SaberClashChecker, System::IDisposable*) {
     DECLARE_INSTANCE_FIELD_PRIVATE(GlobalNamespace::Saber*, _lastSaberA);

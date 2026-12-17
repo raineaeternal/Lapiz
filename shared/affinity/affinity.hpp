@@ -1,10 +1,10 @@
 #pragma once
 
-#include "beatsaber-hook/shared/hooking.hpp"
-#include "beatsaber-hook/shared/stringw.hpp"
-#include "flamingo/shared/hook-data.hpp"
-#include "flamingo/shared/hook-metadata.hpp"
-#include "flamingo/shared/installer.hpp"
+#include "beatsaber-hook/hooking.hpp"
+#include "beatsaber-hook/stringw.hpp"
+#include "flamingo/hook-data.hpp"
+#include "flamingo/hook-metadata.hpp"
+#include "flamingo/installer.hpp"
 
 #include "./HookHandle.hpp"
 #include "System/String.hpp"
@@ -13,7 +13,7 @@
 #include "Zenject/FromBinderNonGeneric.hpp"
 #include "Zenject/IdScopeConcreteIdArgConditionCopyNonLazyBinder.hpp"
 #include "Zenject/ScopeConcreteIdArgConditionCopyNonLazyBinder.hpp"
-#include "scotland2/shared/loader.hpp"
+#include "scotland2/loader.hpp"
 
 #include <optional>
 #include <string>
