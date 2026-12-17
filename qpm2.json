@@ -28,7 +28,9 @@
         "qpm2 qmod zip $0:?"
       ],
       "tests": [
-        "qpm2 qmod zip test-lapiz --import mod.tests.json $0:?"
+        "qpm2 qmod manifest --offline",
+        "cmake -P cmake/test-manifest.cmake",
+        "qpm2 qmod zip test-lapiz --import build/mod.tests.json $0:?"
       ],
       "restart": [
         "python ./extern/includes/mod-scripts/restart.py $0:?"
