@@ -26,9 +26,10 @@ The release package is `Lapiz.qmod`. Run `qpm2 s tests` to package the existing 
 
 Zenject can be tedious to do in C++, especially if you don't know how to do this stuff. If you need help, please do send a message in #quest-mod-dev in [BSMG](discord.gg/beatsabermods) and I will get back to you as soon as I'm able.
 
-Add Lapiz as a direct QPM2 dependency along with beatsaber-hook, bs-cordl and custom-types. Call `RegisterMenuBindings()` during mod initialization after initializing IL2CPP.
+Add Lapiz as a direct QPM2 dependency along with beatsaber-hook, bs-cordl and custom-types. In `late_load()`, initialize IL2CPP, register your custom types, then tell Lapiz to install `MenuInstaller` when the menu loads.
 
 ```cpp
+#include "beatsaber-hook/api.hpp"
 #include "custom-types/macros.hpp"
 #include "custom-types/register.hpp"
 #include "lapiz/zenject/Zenjector.hpp"
@@ -47,14 +48,15 @@ void Example::MenuInstaller::InstallBindings() {
     // Add your menu bindings here.
 }
 
-void RegisterMenuBindings() {
+extern "C" __attribute__((visibility("default"))) void late_load() {
+    i2c::functions::initialize();
     custom_types::Register::AutoRegister();
     auto zenjector = Lapiz::Zenject::Zenjector::Get();
     zenjector->Install<Example::MenuInstaller*>(Lapiz::Zenject::Location::Menu);
 }
 ```
 
-For a small binding, you can pass a callback to the same Zenjector instead of defining an installer class.
+For a small binding, omit the `MenuInstaller` class and replace the `Install` call in `late_load()` with a callback.
 
 ```cpp
 zenjector->Install(Lapiz::Zenject::Location::Menu, [](::Zenject::DiContainer* container) {
