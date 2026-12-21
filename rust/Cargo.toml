@@ -8,8 +8,18 @@ repository = "https://github.com/raineaeternal/lapiz"
 links = "lapiz"
 
 [dependencies]
+async-task = "4.7"
+atomic-waker = "1.1"
+bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag="v4700.2.0", features = [
+    "System+Runtime+CompilerServices+TaskAwaiter",
+    "System+Threading+Tasks+Task",
+    "System+Threading+Tasks+Task_1",
+    "System+Threading+Tasks+ValueTask",
+    "System+Threading+Tasks+ValueTask_1",
+] }
 lapiz_rs_macros = { path = "macros", version = "0.1.0" }
-libil2cpp = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", branch = "master", package = "libil2cpp", features = ["il2cpp_v39"] }
+libil2cpp = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", package = "libil2cpp", features = ["il2cpp_v39"] }
+tokio = { version = "1", optional = true, default-features = false, features = ["rt-multi-thread", "time", "net"] }
 
 [lib]
 crate-type = ["lib"]
@@ -21,15 +31,28 @@ members = ["macros"]
 default = ["link"]
 # Link liblapiz.so. Only takes effect when building for Android.
 link = []
+# Adds `task::tokio_builder`, for Tokio runtimes whose threads are attached to
+# IL2CPP. The rest of `task` works with any runtime.
+tokio = ["dep:tokio"]
 
 [build-dependencies]
 bindgen = { version = "0.72", default-features = false, features = ["runtime"] }
-quest_build_helper = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", branch = "master", package = "quest_build_helper" }
+quest_build_helper = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", package = "quest_build_helper" }
 
 # Each example is a complete mod (a cdylib with scotland2 entry points), so
 # they only build for Android; on other targets each compiles to nothing.
-# Build them with: cargo ndk -t arm64-v8a build --release --examples
+# Build them with:
+# cargo ndk -t arm64-v8a build --release --examples --features tokio
 [target.'cfg(target_os = "android")'.dev-dependencies]
+# Game classes used by the async_tasks example.
+bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag="v4700.2.0", features = [
+    "BeatmapLevelDataVersion",
+    "BeatmapLevelsModel",
+    "StandardLevelDetailViewController",
+    "System+Threading+CancellationToken",
+    "UnityEngine+Application",
+    "UnityEngine+Time",
+] }
 scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git" }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 paranoid-android = "0.2"
@@ -45,3 +68,8 @@ crate-type = ["cdylib"]
 [[example]]
 name = "redecorate"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "async_tasks"
+crate-type = ["cdylib"]
+required-features = ["tokio"]

@@ -3,10 +3,22 @@
 #include "capi/lapiz_c.h"
 
 #include <exception>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "custom-types/delegate.hpp"
+#include "custom-types/macros.hpp"
+#include "custom-types/register.hpp"
+#include "System/Action.hpp"
+#include "System/IDisposable.hpp"
+#include "System/Object.hpp"
+#include "System/Runtime/CompilerServices/TaskAwaiter.hpp"
+#include "System/Threading/Tasks/Task.hpp"
+#include "Zenject/ITickable.hpp"
 
 #include "affinity/affinity.hpp"
 #include "AttributeRegistration.hpp"
@@ -14,6 +26,7 @@
 #include "objects/RedecoratorRegistration.hpp"
 #include "objects/TemplateRedecoratorRegistration.hpp"
 #include "sabers/SaberModelRegistration.hpp"
+#include "utilities/MainThreadScheduler.hpp"
 #include "utilities/ZenjectExtensions.hpp"
 #include "zenject/Location.hpp"
 #include "zenject/Zenjector.hpp"
@@ -112,6 +125,17 @@ ZenjectorCallback install_fn(LapizInstallCallback cb) {
     };
 }
 
+std::function<void()> once_fn(LapizOnceCallback cb) {
+    return [owned = own(cb)] { owned->cb.invoke(owned->cb.user_data); };
+}
+
+// Creates the il2cpp classes behind MainThreadExecutor and MakeDelegate, which
+// are null until then.
+void register_custom_types() {
+    static std::once_flag once;
+    std::call_once(once, [] { custom_types::Register::AutoRegister(); });
+}
+
 std::string_view view(char const* data, size_t len) {
     return data ? std::string_view(data, len) : std::string_view();
 }
@@ -152,6 +176,48 @@ void bind_instance(::Zenject::DiContainer* container, T value) {
 }
 
 }  // namespace
+
+// ---- MainThreadExecutor -------------------------------------------------------
+
+// The il2cpp object that owns a Rust executor. It lives as long as the container
+// it is bound into, and is injectable like any other binding.
+DECLARE_CLASS_CODEGEN_INTERFACES(LapizRs, MainThreadExecutor, System::Object, ::Zenject::ITickable*,
+                                 ::System::IDisposable*) {
+public:
+    DECLARE_DEFAULT_CTOR();
+    DECLARE_SIMPLE_DTOR();
+    DECLARE_OVERRIDE_METHOD_MATCH(void, Tick, &::Zenject::ITickable::Tick);
+    DECLARE_OVERRIDE_METHOD_MATCH(void, Dispose, &::System::IDisposable::Dispose);
+
+public:  // The macros above end in a private section.
+    std::shared_ptr<Owned<LapizExecutor>> executor;
+};
+
+void LapizRs::MainThreadExecutor::Tick() { executor->cb.tick(executor->cb.user_data); }
+void LapizRs::MainThreadExecutor::Dispose() { executor->cb.close(executor->cb.user_data); }
+
+// DEFINE_TYPE, but with a different class name in each mod. Every mod links its
+// own copy of this shim, and custom-types looks classes up by name across the
+// whole process, so a fixed name would find whichever mod registered first.
+namespace {
+using ExecutorRegistration = LapizRs::MainThreadExecutor::___TypeRegistration;
+
+struct UniqueExecutorRegistration : ExecutorRegistration {
+    char const* name() const override {
+        // This object's address differs between loaded libraries.
+        static std::string const unique =
+            "MainThreadExecutor_" + std::to_string(reinterpret_cast<uintptr_t>(this));
+        return unique.c_str();
+    }
+};
+}  // namespace
+
+custom_types::TypeRegistration* ExecutorRegistration::instance;
+char* ExecutorRegistration::st_fields;
+Il2CppClass* ExecutorRegistration::klass_ptr;
+bool ExecutorRegistration::init = false;
+size_t ExecutorRegistration::size() const { return sizeof(LapizRs::MainThreadExecutor); }
+static UniqueExecutorRegistration executor_registration;
 
 extern "C" {
 
@@ -483,6 +549,68 @@ LapizInjectedSlot* lapiz_injected_slot_new(void) {
 Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot) {
     if (!slot) return nullptr;
     return reinterpret_cast<const safe_ptr<Il2CppObject*>*>(slot)->unchecked_ptr();
+}
+
+// ---- async ------------------------------------------------------------------
+
+bool lapiz_executor_install(LapizDiContainer* container, LapizExecutor executor) {
+    return guarded(false, [&] {
+        auto owned = own(executor);
+        if (!require(container, "container")) return false;
+        register_custom_types();
+        auto* object = LapizRs::MainThreadExecutor::New_ctor();
+        object->executor = std::move(owned);
+        as<::Zenject::DiContainer>(container)
+            ->BindInterfacesAndSelfTo<LapizRs::MainThreadExecutor*>()
+            ->FromInstance(object)
+            ->AsCached()
+            ->NonLazy();
+        return true;
+    });
+}
+
+Il2CppObject* lapiz_executor_resolve(LapizDiContainer* container) {
+    return guarded<Il2CppObject*>(nullptr, [&]() -> Il2CppObject* {
+        if (!require(container, "container")) return nullptr;
+        register_custom_types();
+        auto* zenject = as<::Zenject::DiContainer>(container);
+        if (!zenject->HasBinding<LapizRs::MainThreadExecutor*>()) return nullptr;
+        return as<Il2CppObject>(zenject->Resolve<LapizRs::MainThreadExecutor*>());
+    });
+}
+
+const Il2CppClass* lapiz_executor_class(void) {
+    return guarded<const Il2CppClass*>(nullptr, [] {
+        register_custom_types();
+        return ExecutorRegistration::klass_ptr;
+    });
+}
+
+void* lapiz_executor_user_data(Il2CppObject* executor) {
+    return as<LapizRs::MainThreadExecutor>(executor)->executor->cb.user_data;
+}
+
+bool lapiz_async_schedule(LapizOnceCallback callback) {
+    return guarded(false, [&] {
+        Lapiz::Utilities::MainThreadScheduler::Schedule(once_fn(callback));
+        return true;
+    });
+}
+
+bool lapiz_task_on_completed(Il2CppObject* task, LapizOnceCallback callback) {
+    return guarded(false, [&] {
+        auto continuation = once_fn(callback);
+        if (!require(task, "task")) return false;
+        register_custom_types();
+        // What `await task.ConfigureAwait(false)` does: resume on any thread,
+        // without capturing the caller's context.
+        System::Runtime::CompilerServices::TaskAwaiter::OnCompletedInternal(
+            as<System::Threading::Tasks::Task>(task),
+            custom_types::MakeDelegate<System::Action*>(continuation),
+            /*continueOnCapturedContext=*/false,
+            /*flowExecutionContext=*/false);
+        return true;
+    });
 }
 
 }  // extern "C"

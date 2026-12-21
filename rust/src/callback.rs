@@ -9,14 +9,14 @@
 //! callback aborts the process, because a panic cannot unwind out of an
 //! `extern "C"` function.
 
-use std::{ffi::c_void, marker::PhantomData, mem::ManuallyDrop, ptr::NonNull};
+use std::{ffi::c_void, marker::PhantomData, mem::ManuallyDrop, ptr::NonNull, sync::Mutex};
 
 use libil2cpp::{Gc, Il2CppObject, RefType};
 
 use crate::{
     lapiz_raw::{
-        LapizInstallCallback, LapizInstantiatedCallback, LapizMutateCallback, LapizRedecorateCallback,
-        LapizSaberModelController, LapizSaberModelFactory,
+        LapizInstallCallback, LapizInstantiatedCallback, LapizMutateCallback, LapizOnceCallback,
+        LapizRedecorateCallback, LapizSaberModelController, LapizSaberModelFactory,
     },
     zenject::{DiContainer, InjectContext, SceneDecoratorContext},
 };
@@ -66,7 +66,7 @@ impl<F> Drop for UserData<F> {
 }
 
 /// The `drop` function given to the shim for a `UserData<F>`.
-unsafe extern "C" fn drop_raw<F>(user_data: *mut c_void) {
+pub(crate) unsafe extern "C" fn drop_raw<F>(user_data: *mut c_void) {
     // SAFETY: the shim passes back the pointer from into_raw, once.
     drop(unsafe { UserData::<F>::from_raw(user_data) });
 }
@@ -163,6 +163,29 @@ where
         result.get_pointer_mut().cast()
     }
     c_callback!(LapizRedecorateCallback, f, invoke::<T, F>)
+}
+
+/// A closure that the shim calls at most once. It is freed when called, or by
+/// the shim's `drop` if it never is.
+pub(crate) fn once<F>(f: F) -> LapizOnceCallback
+where
+    F: FnOnce() + Send + 'static,
+{
+    type Slot<F> = Mutex<Option<F>>;
+
+    unsafe extern "C" fn invoke<F: FnOnce()>(ud: *mut c_void) {
+        let slot = unsafe { UserData::<Slot<F>>::borrow(ud) };
+        // Unlock before calling, in case `f` drops the callback.
+        let f = slot.lock().unwrap().take();
+        if let Some(f) = f {
+            f()
+        }
+    }
+    LapizOnceCallback {
+        invoke: Some(invoke::<F>),
+        user_data: UserData::<Slot<F>>::new(Mutex::new(Some(f))).into_raw(),
+        drop: Some(drop_raw::<Slot<F>>),
+    }
 }
 
 #[cfg(test)]

@@ -74,6 +74,70 @@ zenjector.install(Location::PLAYER, |container| {
 })?;
 ```
 
+## Async
+
+`task::UnityExecutor` runs futures on the Unity main thread. Bind it into a Zenject container, which polls it every frame. When the container is disposed, the executor's unfinished tasks are cancelled.
+
+```rust
+use std::time::Duration;
+use lapiz_rs::{Location, task::{self, UnityExecutor}};
+
+zenjector.install(Location::APP, |container| {
+    let main = UnityExecutor::install(container).expect("no main-thread executor");
+    main.spawn(async {
+        task::sleep(Duration::from_secs(2)).await?;
+        // Still on the main thread, two seconds later.
+        // With Tokio, prefer its timers (see below).
+        Ok::<_, lapiz_rs::Error>(())
+    });
+})?;
+```
+
+There is no global executor. Clone the handle, call `UnityExecutor::resolve(container)` from this container or a child of it, or inject it into an affinity hook:
+
+```rust
+#[affinity_hook("", "PauseController", "Pause")]
+#[inject(MainThreadExecutor)]
+fn pause(this: &mut PauseController) {
+    pause.injected().executor().spawn(async { /* ... */ });
+    pause.original(this)
+}
+```
+
+Call `.as_task()` on a C# task to await it. It works on `Task`, `Task<T>`, `ValueTask` and `ValueTask<T>`, and directly on the `Result` that a `bs_cordl` method returns. A failed call, a null task, or a faulted or canceled one gives an `Err` with the C# exception:
+
+```rust
+use lapiz_rs::task::TaskExt;
+
+Task::Delay_i32_2(500).as_task().await?;
+let exists: bool = model.CheckBeatmapLevelDataExistsAsync(id, version, token).as_task().await?;
+```
+
+A plain `.await` on `Gc<Task>` is not possible: Rust only lets the crates that define `Gc` or `Task` implement `IntoFuture` for it.
+
+The C# types come from the re-exported `lapiz_rs::bs_cordl`.
+
+### With Tokio or another runtime
+
+These futures work on any runtime. An executor task can await another runtime's join handle, and `UnityExecutor::run` goes the other way. The `tokio` feature adds a builder for a runtime that your mod owns:
+
+```rust
+let tokio = task::tokio_builder().worker_threads(2).build()?;
+
+zenjector.install(Location::APP, move |container| {
+    let main = UnityExecutor::install(container).expect("no main-thread executor");
+    tokio.spawn(async move {
+        let bytes = download().await;
+        main.run(async move { show(bytes) }).await
+    });
+})?;
+```
+
+- **Prefer Rust over IL2CPP.** Calls into C# have overhead, so use your runtime's timers and I/O instead of `task::sleep` and C#'s. From a main-thread task, wait with `tokio.spawn(async { tokio::time::sleep(duration).await }).await?`. The `async` block matters: `tokio::time::sleep` panics when called outside a Tokio runtime.
+- **Attach threads that call IL2CPP**, including those that await a `CSharpTask`. `tokio_builder` does this, as does `.il2cpp_threads()` (from `TokioBuilderExt`) on your own Tokio builder; on another runtime, call `libil2cpp::thread::attach` when each thread starts.
+- **Use Unity APIs on the main thread only**, through `UnityExecutor::run` or `UnityExecutor::spawn`.
+- **Hold C# objects across an `.await` in a `SafePtr<T>`.** A `Gc<T>` can be null and does not keep its object alive. Where null is possible, check with `NonNullGc::new`: dereferencing null panics, which aborts the game.
+
 ## Examples
 
 Each file in `examples/` is a complete mod that uses scotland2_rs for `setup` and logs to logcat (`adb logcat -s <mod id>`):
@@ -83,9 +147,10 @@ Each file in `examples/` is a complete mod that uses scotland2_rs for `setup` an
 | [`zenjector`](examples/zenjector.rs) | Install callbacks at a `Location` and next to a game installer, `expose` and `mutate` on the gameplay HUD, and calling C# methods on the container through libil2cpp |
 | [`affinity`](examples/affinity.rs) | Two hooks on `PauseController.Pause` that exist only during a level: one with `#[inject(T)]`, one targeted by path and marked `final` |
 | [`redecorate`](examples/redecorate.rs) | Lapiz's `BasicNoteRegistration` in Rust: shrink every normal note's prefab, passing a `Vector3` to C# |
+| [`async_tasks`](examples/async_tasks.rs) | `async fn`s that switch between the main thread and Tokio at each `.await`, and awaiting one of the game's own `Task<bool>`s from a hook that injects the executor. Needs `--features tokio` |
 
 ```sh
-cargo ndk -t arm64-v8a build --release --examples
+cargo ndk -t arm64-v8a build --release --examples --features tokio
 # target/aarch64-linux-android/release/examples/lib<name>.so
 ```
 
@@ -120,10 +185,6 @@ zenjector.install(Location::GAME_CORE, |container| {
 
 - Callbacks must be `Fn + Send + Sync + 'static`: Lapiz keeps them for the life of the process. A panic inside one aborts the game.
 - Callbacks receive references (`&mut DiContainer`, `&mut T`) or `libil2cpp::Gc<T>` for values they hand back, never raw pointers.
-
-## Not covered
-
-- `MainThreadScheduler::Schedule`: not exported from `liblapiz.so`.
 
 ## License
 

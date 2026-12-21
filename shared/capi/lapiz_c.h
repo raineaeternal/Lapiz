@@ -103,6 +103,21 @@ typedef struct LapizRedecorateCallback {
     LapizDropFn drop;
 } LapizRedecorateCallback;
 
+/* Invoked at most once. `drop` runs whether or not it was invoked. */
+typedef struct LapizOnceCallback {
+    void (*invoke)(void* user_data);
+    void* user_data;
+    LapizDropFn drop;
+} LapizOnceCallback;
+
+/* A Rust executor, owned by the il2cpp object it is installed as. */
+typedef struct LapizExecutor {
+    void (*tick)(void* user_data);  /* once per frame, on the main thread */
+    void (*close)(void* user_data); /* the container was disposed */
+    void* user_data;
+    LapizDropFn drop;               /* the il2cpp object was collected */
+} LapizExecutor;
+
 /* ---- errors ------------------------------------------------------------- */
 
 /* Message for the last failed call on this thread, or NULL. Valid until the
@@ -258,6 +273,30 @@ LAPIZ_EXPORT LapizInjectedSlot* lapiz_injected_slot_new(void);
 
 /* The injected object, or NULL while the hook is not installed. */
 LAPIZ_EXPORT Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot);
+
+/* ---- async -------------------------------------------------------------- */
+
+/* Binds `executor` into `container` as a MainThreadExecutor, an il2cpp object
+ * that Zenject ticks and disposes. Call from a Zenject install callback. */
+LAPIZ_EXPORT bool lapiz_executor_install(LapizDiContainer* container, LapizExecutor executor);
+
+/* The MainThreadExecutor bound in `container` or one of its parents. NULL with
+ * no error set if there is none. */
+LAPIZ_EXPORT Il2CppObject* lapiz_executor_resolve(LapizDiContainer* container);
+
+/* The class of this mod's MainThreadExecutor, or NULL on error. */
+LAPIZ_EXPORT const Il2CppClass* lapiz_executor_class(void);
+
+/* The `user_data` that `executor`, a MainThreadExecutor, was installed with. */
+LAPIZ_EXPORT void* lapiz_executor_user_data(Il2CppObject* executor);
+
+/* Runs `callback` on the main thread through Lapiz's MainThreadScheduler:
+ * immediately if already there, otherwise on its next tick. */
+LAPIZ_EXPORT bool lapiz_async_schedule(LapizOnceCallback callback);
+
+/* Invokes `callback` when `task`, a System.Threading.Tasks.Task, completes, on
+ * whichever thread C# picks. Also works if it has already completed. */
+LAPIZ_EXPORT bool lapiz_task_on_completed(Il2CppObject* task, LapizOnceCallback callback);
 
 #ifdef __cplusplus
 }

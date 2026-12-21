@@ -14,6 +14,8 @@
 //!   reference types.
 //! * [`affinity`] and [`#[affinity_hook]`](affinity_hook): hooks that install
 //!   and uninstall with a Zenject container.
+//! * [`task`]: async Rust on the Unity main thread, and C# `Task`s as futures
+//!   that any async runtime can await.
 //!
 //! ```no_run
 //! use lapiz_rs::{Location, Zenjector};
@@ -34,6 +36,7 @@
 // Lets the macros' `::lapiz_rs` paths resolve inside this crate.
 extern crate self as lapiz_rs;
 
+pub use bs_cordl;
 pub use lapiz_rs_macros::{affinity_hook, inject};
 pub use libil2cpp;
 
@@ -47,6 +50,7 @@ pub mod extensions;
 mod location;
 pub mod objects;
 pub mod sabers;
+pub mod task;
 pub mod zenject;
 mod zenjector;
 
