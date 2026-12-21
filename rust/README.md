@@ -117,6 +117,73 @@ A plain `.await` on `Gc<Task>` is not possible: Rust only lets the crates that d
 
 The C# types come from the re-exported `lapiz_rs::bs_cordl`.
 
+### Unity coroutines
+
+`start_coroutine` runs an `async fn` as a coroutine of any `MonoBehaviour`, and `.await` does what `yield return` does in C#:
+
+```rust
+use lapiz_rs::coroutine::{self, CoroutineExt, StartCoroutine};
+
+behaviour.start_coroutine(async move {
+    coroutine::yield_now().await;               // yield return null
+    coroutine::wait_for_end_of_frame().await?;  // yield return new WaitForEndOfFrame()
+    coroutine::wait_for_fixed_update().await?;  // yield return new WaitForFixedUpdate()
+    coroutine::wait_for_seconds(1.5).await?;    // yield return new WaitForSeconds(1.5f), in game time
+
+    // Any other YieldInstruction, CustomYieldInstruction, AsyncOperation or IEnumerator.
+    object.SomeCoroutine().as_coroutine().await
+})?;
+```
+
+- **It belongs to the game object.** Unity stops it when the object is deactivated or destroyed, or by `StopCoroutine`. For work that should outlive an object, use a `UnityExecutor`.
+- **The waits in `coroutine` only work in a coroutine**, one at a time. Anywhere else they give an `Err`.
+- **It returns nothing.** An `Err` must be a C# exception or a `lapiz_rs::Error`, and Unity logs the original exception. For other errors, use `map_err(|e| Error::new(e.to_string()))`. For a value, use `run_coroutine`.
+- **The type is checked at compile time**: `as_coroutine` exists only on types that convert to `YieldInstruction` or `IEnumerator`.
+
+Coroutines and other async code can wait for each other:
+
+```rust
+// A coroutine that waits for I/O. The game keeps running.
+behaviour.start_coroutine(async move {
+    let bytes = tokio.spawn(download()).await.map_err(|e| Error::new(e.to_string()))?;
+    coroutine::wait_for_end_of_frame().await?;
+    show(bytes)
+})?;
+
+// An executor task that waits for a coroutine, and gets its output.
+main.spawn(async move {
+    let result = behaviour.run_coroutine(fade_out()).await?;
+});
+```
+
+For the end of a frame or a physics step, a task needs no coroutine and no object. It continues at that moment, and several such waits can run at once:
+
+```rust
+main.spawn(async move {
+    task::wait_for_end_of_frame().await?;
+    let pixels = read_screen();
+    tokio.spawn(save(pixels)).await?;
+    task::wait_for_fixed_update().await
+});
+```
+
+These add two steps to Unity's player loop, as C#'s UniTask does. If another mod replaces the player loop, the executor adds them again within about a second.
+
+### Rust futures in C#
+
+Futures also become C# objects that you can return from a hook or pass to the game:
+
+```rust
+use lapiz_rs::{coroutine::IntoIEnumerator, task::IntoIl2CppTask};
+
+let coroutine = fade_out().into_ienumerator()?;  // IEnumerator
+
+// Task<bool>. An `Err` faults it, with a C# exception or a `lapiz_rs::Error`.
+let task = main.spawn(async { check_level().await }).into_il2cpp_task()?;
+```
+
+`into_il2cpp_task` works on any future, but runs it like a C# `async` method: at once, and then on whichever thread wakes it. Spawn it first, as above, to choose where it runs.
+
 ### With Tokio or another runtime
 
 These futures work on any runtime. An executor task can await another runtime's join handle, and `UnityExecutor::run` goes the other way. The `tokio` feature adds a builder for a runtime that your mod owns:
@@ -147,7 +214,8 @@ Each file in `examples/` is a complete mod that uses scotland2_rs for `setup` an
 | [`zenjector`](examples/zenjector.rs) | Install callbacks at a `Location` and next to a game installer, `expose` and `mutate` on the gameplay HUD, and calling C# methods on the container through libil2cpp |
 | [`affinity`](examples/affinity.rs) | Two hooks on `PauseController.Pause` that exist only during a level: one with `#[inject(T)]`, one targeted by path and marked `final` |
 | [`redecorate`](examples/redecorate.rs) | Lapiz's `BasicNoteRegistration` in Rust: shrink every normal note's prefab, passing a `Vector3` to C# |
-| [`async_tasks`](examples/async_tasks.rs) | `async fn`s that switch between the main thread and Tokio at each `.await`, and awaiting one of the game's own `Task<bool>`s from a hook that injects the executor. Needs `--features tokio` |
+| [`async_tasks`](examples/async_tasks.rs) | `async fn`s that switch between the main thread and Tokio at each `.await`, and awaiting one of the game's own `Task<bool>`s from a hook that injects the executor. Also waits for the end of a frame, with and without a coroutine. Needs `--features tokio` |
+| [`coroutines`](examples/coroutines.rs) | Unity coroutines as `async fn`s, started on one of the game's views: waiting for the end of a frame, a physics step, game time, an `AsyncOperation` and another coroutine. One waits for file I/O on Tokio. Also turns futures into an `IEnumerator` and a `Task`. Needs `--features tokio` |
 
 ```sh
 cargo ndk -t arm64-v8a build --release --examples --features tokio

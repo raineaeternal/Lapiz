@@ -5,7 +5,7 @@ use std::future::Future;
 use bs_cordl::System::Threading::Tasks::{Task, Task_1, ValueTask, ValueTask_1};
 use libil2cpp::{Argument, Gc, NonNullGc, RefType, Returned, SafePtr, Type};
 
-use super::{CSharpTask, CSharpTaskResult, csharp::exception};
+use super::{CSharpTask, CSharpTaskResult};
 use crate::Error;
 
 /// Adds [`as_task`](Self::as_task) to C# tasks, so that Rust can await them.
@@ -109,6 +109,6 @@ impl<T> TaskExt for libil2cpp::Result<T> where T: TaskExt {
     type Future = T::Future;
 
     fn as_task(self) -> T::Future {
-        self.map_or_else(|e| exception(e).into(), T::as_task)
+        self.map_or_else(|e| Error::from(e).into(), T::as_task)
     }
 }

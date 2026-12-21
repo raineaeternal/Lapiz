@@ -16,6 +16,8 @@
 //!   and uninstall with a Zenject container.
 //! * [`task`]: async Rust on the Unity main thread, and C# `Task`s as futures
 //!   that any async runtime can await.
+//! * [`coroutine`]: Unity coroutines as `async fn`s.
+//! * [`exception`]: which errors C# tasks and coroutines can pass on.
 //!
 //! ```no_run
 //! use lapiz_rs::{Location, Zenjector};
@@ -45,11 +47,14 @@ pub mod lapiz_raw;
 pub mod affinity;
 mod callback;
 mod class;
+pub mod coroutine;
 mod error;
+pub mod exception;
 pub mod extensions;
 mod location;
 pub mod objects;
 pub mod sabers;
+mod signal;
 pub mod task;
 pub mod zenject;
 mod zenjector;

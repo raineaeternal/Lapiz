@@ -14,7 +14,7 @@ use std::{
 
 use atomic_waker::AtomicWaker;
 use bs_cordl::System::Threading::Tasks::{Task, Task_1};
-use libil2cpp::{Argument, Gc, Il2CppException, NonNullGc, Returned, SafePtr, Type};
+use libil2cpp::{Argument, NonNullGc, Returned, SafePtr, Type};
 
 use super::TaskExt;
 use crate::{Error, Result, lapiz_raw as raw};
@@ -137,7 +137,7 @@ where
         // Every `Task<TResult>` is a `Task`.
         let base = NonNullGc::from(NonNull::from(task).cast::<Task>());
         ready!(this.completion.poll(base, cx))?;
-        Poll::Ready(task.get_Result().map_err(exception))
+        Poll::Ready(task.get_Result().map_err(Error::from))
     }
 }
 
@@ -164,7 +164,7 @@ impl Completion {
             if !signal.completed.load(Ordering::Acquire) {
                 return Poll::Pending;
             }
-        } else if !task.get_IsCompleted().map_err(exception)? {
+        } else if !task.get_IsCompleted().map_err(Error::from)? {
             let signal = Arc::new(Signal::default());
             signal.waker.register(cx.waker());
             // Also signals if the task has completed since the check above.
@@ -173,10 +173,10 @@ impl Completion {
             return Poll::Pending;
         }
 
-        if !task.get_IsCompletedSuccessfully().map_err(exception)? {
+        if !task.get_IsCompletedSuccessfully().map_err(Error::from)? {
             // Like C#'s `await`, this throws the exception of a failed task.
             let result = task.GetAwaiter().and_then(|mut awaiter| awaiter.GetResult());
-            result.map_err(exception)?;
+            result.map_err(Error::from)?;
         }
         Poll::Ready(Ok(()))
     }
@@ -201,9 +201,4 @@ fn signal_on_completion(task: NonNullGc<Task>, signal: Arc<Signal>) -> Result<()
         drop: Some(drop_signal),
     };
     raw::safe::task_on_completed(task, continuation)
-}
-
-/// The error for an exception that a `bs_cordl` call returned.
-pub(super) fn exception(e: Gc<Il2CppException>) -> Error {
-    Error::new(e.to_string())
 }

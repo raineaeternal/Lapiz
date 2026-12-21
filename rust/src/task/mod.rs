@@ -7,9 +7,16 @@
 //! * [`TaskExt::as_task`] turns a C# `Task` or `ValueTask`, with or without a
 //!   result, into a future: `task.as_task().await?`. C# wakes it when the task completes, so it works
 //!   on any runtime.
+//! * [`IntoIl2CppTask::into_il2cpp_task`] turns a future into a C# `Task`, for C#
+//!   to await.
 //! * `tokio_builder` (feature `tokio`) builds a Tokio runtime whose threads may
 //!   call IL2CPP. `TokioBuilderExt::il2cpp_threads` does the same for your own
 //!   builder.
+//!
+//! To wait for a frame, use [`yield_now`](crate::coroutine::yield_now), and for a
+//! moment in a frame [`wait_for_end_of_frame`] or [`wait_for_fixed_update`]. For
+//! anything else a Unity coroutine can wait for, see
+//! [`coroutine`](crate::coroutine).
 //!
 //! ```no_run
 //! use std::time::Duration;
@@ -49,12 +56,16 @@
 pub(crate) mod csharp;
 pub(crate) mod executor;
 mod ext;
+mod player_loop;
+mod promise;
 #[cfg(feature = "tokio")]
 mod tokio;
 
 pub use csharp::{CSharpTask, CSharpTaskResult, sleep};
-pub use executor::{UnityExecutor, JoinHandle, MainThreadExecutor, yield_now};
+pub use executor::{UnityExecutor, JoinHandle, MainThreadExecutor};
 pub use ext::TaskExt;
+pub use player_loop::{wait_for_end_of_frame, wait_for_fixed_update};
+pub use promise::{IntoIl2CppTask, TaskOutput};
 
 #[cfg(feature = "tokio")]
 pub use tokio::{TokioBuilderExt, tokio_builder};

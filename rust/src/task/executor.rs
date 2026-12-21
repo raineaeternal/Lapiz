@@ -2,7 +2,8 @@
 //! empties it once per frame.
 
 use std::{
-    future::{Future, poll_fn},
+    cell::RefCell,
+    future::Future,
     mem,
     pin::Pin,
     sync::{Arc, Mutex},
@@ -12,6 +13,7 @@ use std::{
 use async_task::{FallibleTask, Runnable};
 use libil2cpp::{Il2CppObject, unsafe_impl_reference_type};
 
+use super::player_loop;
 use crate::{
     Error, Result,
     lapiz_raw as raw,
@@ -24,6 +26,11 @@ use crate::{
 /// This is a handle: clones share one executor, and any thread may use them.
 /// Get one from [`install`](Self::install), from [`resolve`](Self::resolve), or
 /// by injecting a [`MainThreadExecutor`] into an affinity hook.
+/// 
+/// Note that while technically this only runs if the installed container is alive, in practice the container lives as long as the game, so this executor does too.
+/// Except in a soft shutdown, where the container is disposed and the executor stops running tasks. In that case, any tasks that are still running will be cancelled.
+/// 
+/// TODO: make a global executor that runs tasks outside of Zenject containers, so that tasks can run even after the container is disposed. This would be useful for tasks that need to finish even during a soft shutdown, such as saving data or cleaning up resources.
 #[derive(Debug, Clone)]
 pub struct UnityExecutor(Arc<Queue>);
 
@@ -42,6 +49,8 @@ impl UnityExecutor {
         }
         let executor = Self(Arc::default());
         raw::safe::executor_install(container.into(), executor.clone().into_raw())?;
+        // TODO: Make this handled by lapiz
+        player_loop::install();
         Ok(executor)
     }
 
@@ -133,20 +142,6 @@ impl<T> JoinHandle<T> {
     }
 }
 
-/// Lets other tasks run. In an [`UnityExecutor`] task, this waits for the next frame.
-/// TODO: Necessary? 
-pub async fn yield_now() {
-    let mut yielded = false;
-    poll_fn(|cx| {
-        if mem::replace(&mut yielded, true) {
-            return Poll::Ready(());
-        }
-        cx.waker().wake_by_ref();
-        Poll::Pending
-    })
-    .await
-}
-
 impl<T> Future for JoinHandle<T> {
     type Output = Result<T>;
 
@@ -187,6 +182,7 @@ impl UnityExecutor {
         // SAFETY, for all three: the shim passes the pointer from
         // `Arc::into_raw`, and calls `drop_queue` once, last.
         unsafe extern "C" fn tick(queue: *const Queue) {
+            player_loop::check();
             unsafe { &*queue }.run();
         }
         unsafe extern "C" fn close(queue: *const Queue) {
@@ -204,6 +200,22 @@ impl UnityExecutor {
     }
 }
 
+thread_local! {
+    /// While [`run_woken`] wakes tasks, the ones it woke. `Queue::push` runs
+    /// inside `Waker::wake`, which cannot pass this as an argument.
+    static WOKEN: RefCell<Option<Vec<Runnable>>> = const { RefCell::new(None) };
+}
+
+/// Calls `wake`, then polls the executor tasks that it woke, instead of leaving
+/// them for the next frame. Only call this on the main thread.
+pub(super) fn run_woken(wake: impl FnOnce()) {
+    WOKEN.set(Some(Vec::new()));
+    wake();
+    for runnable in WOKEN.take().into_iter().flatten() {
+        runnable.run();
+    }
+}
+
 /// Tasks to poll on the next frame, or `None` once closed.
 #[derive(Debug)]
 pub struct Queue(Mutex<Option<Vec<Runnable>>>);
@@ -212,7 +224,7 @@ impl Queue {
     fn push(&self, runnable: Runnable) {
         let rejected = match &mut *self.0.lock().unwrap() {
             Some(ready) => {
-                ready.push(runnable);
+                WOKEN.with_borrow_mut(|woken| woken.as_mut().unwrap_or(ready).push(runnable));
                 None
             }
             None => Some(runnable),
@@ -257,15 +269,20 @@ mod tests {
         task::{Context, Poll, Waker},
     };
 
-    use super::{UnityExecutor, yield_now};
+    use super::UnityExecutor;
+    use crate::coroutine::yield_now;
 
     impl UnityExecutor {
-        pub(in crate::task) fn for_test() -> Self {
+        pub(crate) fn for_test() -> Self {
             Self(Default::default())
         }
 
+        pub(crate) fn run_frame(&self) {
+            self.0.run();
+        }
+
         /// Runs frames until `future`, which is polled here, finishes.
-        pub(in crate::task) fn run_until<F: Future>(&self, future: F) -> F::Output {
+        pub(crate) fn run_until<F: Future>(&self, future: F) -> F::Output {
             let mut future = pin!(future);
             let mut cx = Context::from_waker(Waker::noop());
             loop {

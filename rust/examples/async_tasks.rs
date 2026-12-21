@@ -6,6 +6,9 @@
 //!   Unity call.
 //! * [`log_level`] is the simple case: a hook spawns a task on the main thread,
 //!   which awaits one of the game's own `Task<bool>`s.
+//! * [`log_render_time`] waits for the end of a frame, first by itself and then
+//!   through a Unity coroutine. See the `coroutines` example for a coroutine that
+//!   awaits Tokio.
 //!
 //! Each `async fn` reads top to bottom, and changes context where it awaits
 //! work that runs elsewhere. It then resumes where it was, with its local
@@ -17,7 +20,13 @@
 
 mod common;
 
-use std::{fs, future::Future, io, path::Path, time::Duration};
+use std::{
+    fs,
+    future::Future,
+    io,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use lapiz_rs::{
     Location, affinity_hook,
@@ -26,6 +35,7 @@ use lapiz_rs::{
         System::Threading::CancellationToken,
         UnityEngine::{Application, Time},
     },
+    coroutine::{self, StartCoroutine},
     libil2cpp::{NonNullGc, SafePtr},
     task::{self, UnityExecutor, MainThreadExecutor, TaskExt},
 };
@@ -134,12 +144,9 @@ fn show_level(this: &mut StandardLevelDetailViewController) {
 
     // `this` is only borrowed for the call, so root it for the task.
     let view = SafePtr::new(this);
-    let main_thread = show_level.injected();
-    main_thread.executor().spawn(async move {
-        if let Err(e) = log_level(view).await {
-            error!("checking the level failed: {e}");
-        }
-    });
+    let main = show_level.injected().executor();
+    main.spawn(log_errors(log_level(view.clone())));
+    main.spawn(log_errors(log_render_time(view)));
 }
 
 /// Logs whether the shown level's data is on the headset.
@@ -162,6 +169,32 @@ async fn log_level(mut view: SafePtr<StandardLevelDetailViewController>) -> Resu
         return Ok(());
     }
     info!("{}: level data present: {exists}", &*level.songName);
+    Ok(())
+}
+
+/// Logs how long a frame takes from its update until it is rendered, measured in
+/// two ways. Both should give about the same time in the same frame.
+async fn log_render_time(mut view: SafePtr<StandardLevelDetailViewController>) -> Result {
+    // Let the wait below be set up, and start at an update.
+    coroutine::yield_now().await;
+    let start = Instant::now();
+
+    // A coroutine on the view waits for what C# can `yield return`. It starts now
+    // and runs beside this task. The clock is read inside it, at that moment.
+    let coroutine = view.run_coroutine(async move {
+        coroutine::wait_for_end_of_frame().await?;
+        let frame = Time::get_frameCount().map_err(|e| e.to_string())?;
+        Result::<_>::Ok((frame, start.elapsed()))
+    });
+
+    // The task itself needs no coroutine for this, and no object.
+    task::wait_for_end_of_frame().await?;
+    info!("task: frame {} rendered after {:?}", Time::get_frameCount()?, start.elapsed());
+
+    // The first `?` is for a coroutine that Unity stopped, the second for its
+    // own error.
+    let (frame, elapsed) = coroutine.await??;
+    info!("coroutine: frame {frame} rendered after {elapsed:?}");
     Ok(())
 }
 

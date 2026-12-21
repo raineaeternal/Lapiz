@@ -32,21 +32,22 @@ pub(crate) mod safe {
 
     use super::{
         AutoRegister, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppReflectionType,
-        LapizAffinityHook, LapizDiContainer,
+        LapizAffinityHook, LapizDiContainer, LapizEnumerator,
         LapizExecutor, LapizFromBinder, LapizGameObjectCreationParameters, LapizHookHandle,
-        LapizInjectedSlot, LapizInstallCallback, LapizInstantiatedCallback, LapizLocation,
+        LapizIEnumerator, LapizInjectedSlot, LapizInstallCallback, LapizInstantiatedCallback, LapizLocation,
         LapizMainThreadExecutor, LapizMutateCallback,
         LapizNameTransformScopeConcreteIdArgConditionCopyNonLazyBinder,
         LapizObjectStateContainer, LapizRedecorateCallback, LapizRedecoratorRegistration,
         LapizSaberModelController, LapizSaberModelFactory, LapizSaberModelRegistrationWrapper,
         LapizScopeConcreteIdArgConditionCopyNonLazyBinder, LapizStr, LapizTask,
         LapizTaskContinuation, LapizTaskQueue, LapizTransform, LapizZenjector,
-        lapiz_affinity_hook_install, lapiz_executor_class,
+        lapiz_affinity_hook_install, lapiz_enumerator_new, lapiz_executor_class,
         lapiz_executor_install, lapiz_executor_queue, lapiz_executor_resolve,
         lapiz_from_new_component_as_view_controller, lapiz_from_new_component_on_new_game_object,
         lapiz_hook_handle_is_installed, lapiz_hook_handle_uninstall, lapiz_injected_slot_get,
         lapiz_injected_slot_new, lapiz_last_error, lapiz_object_state_container_free,
         lapiz_object_state_container_new, lapiz_object_state_container_revert,
+        lapiz_player_loop_install,
         lapiz_redecorator_registration_bind, lapiz_redecorator_registration_new,
         lapiz_saber_model_registration_bind, lapiz_saber_model_registration_from_factory,
         lapiz_saber_model_registration_from_prefab, lapiz_saber_model_registration_from_type,
@@ -403,6 +404,16 @@ pub(crate) mod safe {
         check(unsafe { lapiz_executor_install(raw_ptr(container), executor) })
     }
 
+    /// Makes Unity call these after each physics step and each rendered frame.
+    /// Only call this on the Unity main thread.
+    pub fn player_loop_install(
+        fixed_update: extern "C" fn(),
+        end_of_frame: extern "C" fn(),
+    ) -> Result<()> {
+        // SAFETY: the shim keeps the functions, which are never unloaded.
+        check(unsafe { lapiz_player_loop_install(Some(fixed_update), Some(end_of_frame)) })
+    }
+
     /// This mod's executor in `container` or its closest parent, if any.
     pub fn executor_resolve(
         container: NonNullGc<LapizDiContainer>,
@@ -438,5 +449,11 @@ pub(crate) mod safe {
     ) -> Result<()> {
         // SAFETY: `task` is non-null and the shim owns `continuation`.
         check(unsafe { lapiz_task_on_completed(raw_ptr(task), continuation) })
+    }
+
+    /// A new C# coroutine that runs `enumerator`.
+    pub fn enumerator_new(enumerator: LapizEnumerator) -> Result<NonNullGc<LapizIEnumerator>> {
+        // SAFETY: the shim owns `enumerator`.
+        check_ptr(unsafe { lapiz_enumerator_new(enumerator) })
     }
 }
