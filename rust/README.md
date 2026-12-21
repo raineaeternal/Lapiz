@@ -207,7 +207,7 @@ zenjector.install(Location::APP, move |container| {
 
 ## Examples
 
-Each file in `examples/` is a complete mod that uses scotland2_rs for `setup` and logs to logcat (`adb logcat -s <mod id>`):
+Each file in `examples/` is a complete mod that uses scotland2_rs for `setup` and logs to paper through `tracing`, which also reaches logcat (`adb logcat -s <mod id>`):
 
 | Example | Shows |
 | --- | --- |

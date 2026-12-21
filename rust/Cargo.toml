@@ -10,7 +10,7 @@ links = "lapiz"
 [dependencies]
 async-task = "4.7"
 atomic-waker = "1.1"
-bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag="v4700.2.0", features = [
+bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag = "v4700.2.0", features = [
     "System+Collections+IEnumerator",
     "System+Exception",
     "System+Runtime+CompilerServices+TaskAwaiter",
@@ -28,8 +28,14 @@ bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", t
     "UnityEngine+YieldInstruction",
 ] }
 lapiz_rs_macros = { path = "macros", version = "0.1.0" }
-libil2cpp = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", package = "libil2cpp", features = ["il2cpp_v39"] }
-tokio = { version = "1", optional = true, default-features = false, features = ["rt-multi-thread", "time", "net"] }
+libil2cpp = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", package = "libil2cpp", features = [
+    "il2cpp_v39",
+] }
+tokio = { version = "1", optional = true, default-features = false, features = [
+    "rt-multi-thread",
+    "time",
+    "net",
+] }
 
 [lib]
 crate-type = ["lib"]
@@ -55,7 +61,7 @@ quest_build_helper = { git = "https://github.com/QuestPackageManager/quest-hook-
 # cargo ndk -t arm64-v8a build --release --examples --features tokio
 [target.'cfg(target_os = "android")'.dev-dependencies]
 # Classes used by the async_tasks and coroutines examples.
-bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag="v4700.2.0", features = [
+bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag = "v4700.2.0", features = [
     "BeatmapLevelDataVersion",
     "BeatmapLevelsModel",
     "StandardLevelDetailViewController",
@@ -64,9 +70,9 @@ bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", t
     "UnityEngine+Resources",
     "UnityEngine+Time",
 ] }
-scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git", tag="v0.2.7" }
-tracing = { version = "0.1", default-features = false, features = ["std"] }
-paranoid-android = "0.2" # TODO: Switch to paper2 log! 
+scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git", tag = "v0.2.7" }
+paper2_tracing = { git = "https://github.com/Fernthedev/paperlog.git", package = "paper2_tracing" }
+tracing = "0.1"
 
 [[example]]
 name = "zenjector"

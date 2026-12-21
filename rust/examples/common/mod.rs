@@ -1,5 +1,5 @@
 //! Shared by every example: the scotland2 `setup` entry point, the mod's
-//! zenjector, and logging to logcat.
+//! zenjector, and logging to paper.
 
 /// Declares the mod: `MOD_INFO`, the scotland2 `setup` export (which also
 /// starts logging), and `zenjector()`, which returns this mod's zenjector.
@@ -27,8 +27,11 @@ macro_rules! example_mod {
 }
 pub(crate) use example_mod;
 
-/// Sends `tracing` output to logcat, tagged with the mod id. Read it with
+/// Sends `tracing` output to the paper logger, tagged with the mod id.
+/// Scotland2 initializes paper, which writes to
+/// `/sdcard/ModData/{game_id}/logs2/` and to logcat; read the latter with
 /// `adb logcat -s <mod id>`.
 pub fn init_logging(tag: &str) {
-    paranoid_android::init(tag);
+    paper2_tracing::init_paper_tracing(Some(tag.to_string()))
+        .expect("failed to install the paper tracing subscriber");
 }
