@@ -19,6 +19,10 @@
 //! * [`coroutine`]: Unity coroutines as `async fn`s.
 //! * [`exception`]: which errors C# tasks and coroutines can pass on.
 //!
+//! `task`, `coroutine` and `exception` are behind the `async` feature, which
+//! is on by default. Core only uses `System.Exception` from `bs_cordl`; the
+//! `async` feature enables the C# types its modules need.
+//!
 //! ```no_run
 //! use lapiz_rs::{Location, Zenjector};
 //!
@@ -38,23 +42,28 @@
 // Lets the macros' `::lapiz_rs` paths resolve inside this crate.
 extern crate self as lapiz_rs;
 
-pub use bs_cordl;
 pub use lapiz_rs_macros::{affinity_hook, inject};
 pub use libil2cpp;
+
+pub use bs_cordl;
 
 pub mod lapiz_raw;
 
 pub mod affinity;
 mod callback;
 mod class;
+#[cfg(feature = "async")]
 pub mod coroutine;
 mod error;
+#[cfg(feature = "async")]
 pub mod exception;
 pub mod extensions;
 mod location;
 pub mod objects;
 pub mod sabers;
+#[cfg(feature = "async")]
 mod signal;
+#[cfg(feature = "async")]
 pub mod task;
 pub mod zenject;
 mod zenjector;

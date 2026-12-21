@@ -16,8 +16,6 @@
 //!
 //! Needs the `tokio` feature. Without the Tokio parts, `lapiz_rs::task` works
 //! with no features enabled.
-#![cfg(target_os = "android")]
-
 mod common;
 
 use std::{

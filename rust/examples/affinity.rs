@@ -2,8 +2,6 @@
 //!
 //! Both hooks target `PauseController.Pause` at [`Location::GAME_CORE`], so
 //! they only run during a level.
-#![cfg(target_os = "android")]
-
 mod common;
 
 use std::sync::atomic::{AtomicU32, Ordering};

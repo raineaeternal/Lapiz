@@ -38,7 +38,11 @@ impl Error {
         Self { message: message.into(), exception: None }
     }
 
-    pub(crate) fn with_exception(self, exception: SafePtr<Exception>) -> Self {
+    pub fn new_exception(message: impl Into<String>, exception: impl Into<SafePtr<Exception>>) -> Self {
+        Self { message: message.into(), exception: Some(exception.into()) }
+    }
+
+    pub fn with_exception(self, exception: SafePtr<Exception>) -> Self {
         Self { exception: Some(exception), ..self }
     }
 

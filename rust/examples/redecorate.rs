@@ -9,8 +9,6 @@
 //! Lapiz ships one registration per prefab field (see its
 //! `objects/Beatmap.hpp` and `objects/Multiplayer.hpp`); any of those field
 //! names and container types work the same way here.
-#![cfg(target_os = "android")]
-
 mod common;
 
 use lapiz_rs::{

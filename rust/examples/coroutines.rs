@@ -16,8 +16,6 @@
 //! task, as `async_tasks` does.
 //!
 //! Needs the `tokio` feature, for `count_files`.
-#![cfg(target_os = "android")]
-
 mod common;
 
 use std::{fmt::Display, fs, sync::LazyLock, time::Instant};

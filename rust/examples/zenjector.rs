@@ -11,8 +11,6 @@
 //! struct holding the object header, plus `unsafe_impl_reference_type!`
 //! naming the C# class. Most Beat Saber classes are in the global namespace,
 //! so the name alone is enough.
-#![cfg(target_os = "android")]
-
 mod common;
 
 use lapiz_rs::{

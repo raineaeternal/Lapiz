@@ -32,29 +32,34 @@ pub(crate) mod safe {
 
     use super::{
         AutoRegister, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppReflectionType,
-        LapizAffinityHook, LapizDiContainer, LapizEnumerator,
-        LapizExecutor, LapizFromBinder, LapizGameObjectCreationParameters, LapizHookHandle,
-        LapizIEnumerator, LapizInjectedSlot, LapizInstallCallback, LapizInstantiatedCallback, LapizLocation,
-        LapizMainThreadExecutor, LapizMutateCallback,
+        LapizAffinityHook, LapizDiContainer,
+        LapizFromBinder, LapizGameObjectCreationParameters, LapizHookHandle,
+        LapizInjectedSlot, LapizInstallCallback, LapizInstantiatedCallback, LapizLocation,
+        LapizMutateCallback,
         LapizNameTransformScopeConcreteIdArgConditionCopyNonLazyBinder,
         LapizObjectStateContainer, LapizRedecorateCallback, LapizRedecoratorRegistration,
         LapizSaberModelController, LapizSaberModelFactory, LapizSaberModelRegistrationWrapper,
-        LapizScopeConcreteIdArgConditionCopyNonLazyBinder, LapizStr, LapizTask,
-        LapizTaskContinuation, LapizTaskQueue, LapizTransform, LapizZenjector,
-        lapiz_affinity_hook_install, lapiz_enumerator_new, lapiz_executor_class,
-        lapiz_executor_install, lapiz_executor_queue, lapiz_executor_resolve,
-        lapiz_from_new_component_as_view_controller, lapiz_from_new_component_on_new_game_object,
+        LapizScopeConcreteIdArgConditionCopyNonLazyBinder, LapizStr,
+        LapizTransform, LapizZenjector,
+        lapiz_affinity_hook_install, lapiz_from_new_component_as_view_controller,
+        lapiz_from_new_component_on_new_game_object,
         lapiz_hook_handle_is_installed, lapiz_hook_handle_uninstall, lapiz_injected_slot_get,
         lapiz_injected_slot_new, lapiz_last_error, lapiz_object_state_container_free,
         lapiz_object_state_container_new, lapiz_object_state_container_revert,
-        lapiz_player_loop_install,
         lapiz_redecorator_registration_bind, lapiz_redecorator_registration_new,
         lapiz_saber_model_registration_bind, lapiz_saber_model_registration_from_factory,
         lapiz_saber_model_registration_from_prefab, lapiz_saber_model_registration_from_type,
-        lapiz_task_on_completed, lapiz_zenjector_expose, lapiz_zenjector_get,
+        lapiz_zenjector_expose, lapiz_zenjector_get,
         lapiz_zenjector_install, lapiz_zenjector_install_installer,
         lapiz_zenjector_install_installer_with, lapiz_zenjector_install_with,
         lapiz_zenjector_mutate,
+    };
+    #[cfg(feature = "async")]
+    use super::{
+        LapizEnumerator, LapizExecutor, LapizIEnumerator, LapizMainThreadExecutor, LapizTask,
+        LapizTaskContinuation, LapizTaskQueue, lapiz_enumerator_new, lapiz_executor_class,
+        lapiz_executor_install, lapiz_executor_queue, lapiz_executor_resolve,
+        lapiz_player_loop_install, lapiz_task_on_completed,
     };
     use libil2cpp::{Gc, NonNullGc};
 
@@ -396,6 +401,7 @@ pub(crate) mod safe {
     }
 
     /// Binds a Rust executor into a container as a MainThreadExecutor.
+    #[cfg(feature = "async")]
     pub fn executor_install(
         container: NonNullGc<LapizDiContainer>,
         executor: LapizExecutor,
@@ -406,6 +412,7 @@ pub(crate) mod safe {
 
     /// Makes Unity call these after each physics step and each rendered frame.
     /// Only call this on the Unity main thread.
+    #[cfg(feature = "async")]
     pub fn player_loop_install(
         fixed_update: extern "C" fn(),
         end_of_frame: extern "C" fn(),
@@ -415,6 +422,7 @@ pub(crate) mod safe {
     }
 
     /// This mod's executor in `container` or its closest parent, if any.
+    #[cfg(feature = "async")]
     pub fn executor_resolve(
         container: NonNullGc<LapizDiContainer>,
     ) -> Result<Option<NonNullGc<LapizMainThreadExecutor>>> {
@@ -430,12 +438,14 @@ pub(crate) mod safe {
     }
 
     /// The class of this mod's MainThreadExecutor.
+    #[cfg(feature = "async")]
     pub fn executor_class() -> Result<&'static Il2CppClass> {
         // SAFETY: returns null or a process-wide class that is never freed.
         unsafe { lapiz_executor_class().as_ref() }.ok_or_else(Error::last)
     }
 
     /// The queue that `executor` was installed with, which it still owns.
+    #[cfg(feature = "async")]
     pub fn executor_queue(executor: NonNullGc<LapizMainThreadExecutor>) -> NonNull<LapizTaskQueue> {
         // SAFETY: `executor` is non-null and still alive.
         NonNull::new(unsafe { lapiz_executor_queue(raw_ptr(executor)) }.cast_mut())
@@ -443,6 +453,7 @@ pub(crate) mod safe {
     }
 
     /// Invokes `continuation` when `task` completes.
+    #[cfg(feature = "async")]
     pub fn task_on_completed(
         task: NonNullGc<LapizTask>,
         continuation: LapizTaskContinuation,
@@ -452,6 +463,7 @@ pub(crate) mod safe {
     }
 
     /// A new C# coroutine that runs `enumerator`.
+    #[cfg(feature = "async")]
     pub fn enumerator_new(enumerator: LapizEnumerator) -> Result<NonNullGc<LapizIEnumerator>> {
         // SAFETY: the shim owns `enumerator`.
         check_ptr(unsafe { lapiz_enumerator_new(enumerator) })
