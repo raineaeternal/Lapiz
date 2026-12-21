@@ -7,7 +7,6 @@
 //! * [`TaskExt::as_task`] turns a C# `Task` or `ValueTask`, with or without a
 //!   result, into a future: `task.as_task().await?`. C# wakes it when the task completes, so it works
 //!   on any runtime.
-//! * [`schedule`] runs a plain closure on the main thread.
 //! * `tokio_builder` (feature `tokio`) builds a Tokio runtime whose threads may
 //!   call IL2CPP. `TokioBuilderExt::il2cpp_threads` does the same for your own
 //!   builder.
@@ -47,14 +46,14 @@
 //! hold an object across an `.await`, use [`SafePtr`](libil2cpp::SafePtr),
 //! which does and is never null.
 
-mod csharp;
-mod executor;
+pub(crate) mod csharp;
+pub(crate) mod executor;
 mod ext;
 #[cfg(feature = "tokio")]
 mod tokio;
 
 pub use csharp::{CSharpTask, CSharpTaskResult, sleep};
-pub use executor::{UnityExecutor, JoinHandle, MainThreadExecutor, schedule, yield_now};
+pub use executor::{UnityExecutor, JoinHandle, MainThreadExecutor, yield_now};
 pub use ext::TaskExt;
 
 #[cfg(feature = "tokio")]

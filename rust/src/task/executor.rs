@@ -2,11 +2,9 @@
 //! empties it once per frame.
 
 use std::{
-    ffi::c_void,
     future::{Future, poll_fn},
     mem,
     pin::Pin,
-    ptr,
     sync::{Arc, Mutex},
     task::{Context, Poll},
 };
@@ -16,21 +14,9 @@ use libil2cpp::{Il2CppObject, unsafe_impl_reference_type};
 
 use crate::{
     Error, Result,
-    callback::{self, UserData, drop_raw},
-    error::check,
     lapiz_raw as raw,
     zenject::DiContainer,
 };
-
-/// Runs a closure on the main thread through Lapiz's `MainThreadScheduler`:
-/// immediately if already there, otherwise on its next tick. This does not need
-/// an [`UnityExecutor`].
-pub fn schedule<F>(f: F) -> Result<()>
-where
-    F: FnOnce() + Send + 'static,
-{
-    check(unsafe { raw::lapiz_async_schedule(callback::once(f)) })
-}
 
 /// Runs futures on the Unity main thread, for as long as the Zenject container
 /// it was installed into lives.
@@ -55,19 +41,14 @@ impl UnityExecutor {
             return Ok(existing);
         }
         let executor = Self(Arc::default());
-        check(unsafe { raw::lapiz_executor_install(container, executor.clone().into_raw()) })?;
+        raw::safe::executor_install(container.into(), executor.clone().into_raw())?;
         Ok(executor)
     }
 
     /// This mod's executor in `container` or its closest parent that has one.
     pub fn resolve(container: &mut DiContainer) -> Result<Option<Self>> {
-        let object = unsafe { raw::lapiz_executor_resolve(container) };
-        // SAFETY: the shim returns null or a live MainThreadExecutor.
-        match unsafe { object.cast::<MainThreadExecutor>().as_ref() } {
-            Some(object) => Ok(Some(object.executor())),
-            None if unsafe { raw::lapiz_last_error() }.is_null() => Ok(None),
-            None => Err(Error::last()),
-        }
+        let object = raw::safe::executor_resolve(container.into())?;
+        Ok(object.map(|object| object.executor()))
     }
 
     /// Starts `future` on the main thread. It is first polled on the next frame.
@@ -122,11 +103,12 @@ pub struct MainThreadExecutor {
 impl MainThreadExecutor {
     /// The executor, which can outlive this object and move between threads.
     pub fn executor(&self) -> UnityExecutor {
+        let queue = raw::safe::executor_queue(self.into()).as_ptr();
         // SAFETY: only `UnityExecutor::into_raw` makes these objects, and they own
-        // their UnityExecutor until they are collected.
+        // their queue until they are collected.
         unsafe {
-            let user_data = raw::lapiz_executor_user_data(ptr::from_ref(self).cast_mut().cast());
-            UserData::<UnityExecutor>::borrow(user_data).clone()
+            Arc::increment_strong_count(queue);
+            UnityExecutor(Arc::from_raw(queue))
         }
     }
 }
@@ -152,6 +134,7 @@ impl<T> JoinHandle<T> {
 }
 
 /// Lets other tasks run. In an [`UnityExecutor`] task, this waits for the next frame.
+/// TODO: Necessary? 
 pub async fn yield_now() {
     let mut yielded = false;
     poll_fn(|cx| {
@@ -163,8 +146,6 @@ pub async fn yield_now() {
     })
     .await
 }
-
-
 
 impl<T> Future for JoinHandle<T> {
     type Output = Result<T>;
@@ -186,9 +167,7 @@ impl<T> Drop for JoinHandle<T> {
 
 // The class name differs in each mod, so ask the shim for the class.
 unsafe_impl_reference_type!(in ::libil2cpp for MainThreadExecutor.object => LapizRs.MainThreadExecutor {
-    // SAFETY: null or a class, which is never freed.
-    unsafe { raw::lapiz_executor_class().as_ref() }
-        .unwrap_or_else(|| panic!("LapizRs.MainThreadExecutor: {}", Error::last()))
+    raw::safe::executor_class().unwrap_or_else(|e| panic!("LapizRs.MainThreadExecutor: {e}"))
 });
 
 impl UnityExecutor {
@@ -205,24 +184,29 @@ impl UnityExecutor {
 
     /// Hands this executor to the shim, which ticks, closes and drops it.
     fn into_raw(self) -> raw::LapizExecutor {
-        unsafe extern "C" fn tick(user_data: *mut c_void) {
-            unsafe { UserData::<UnityExecutor>::borrow(user_data) }.0.run();
+        // SAFETY, for all three: the shim passes the pointer from
+        // `Arc::into_raw`, and calls `drop_queue` once, last.
+        unsafe extern "C" fn tick(queue: *const Queue) {
+            unsafe { &*queue }.run();
         }
-        unsafe extern "C" fn close(user_data: *mut c_void) {
-            unsafe { UserData::<UnityExecutor>::borrow(user_data) }.0.close();
+        unsafe extern "C" fn close(queue: *const Queue) {
+            unsafe { &*queue }.close();
+        }
+        unsafe extern "C" fn drop_queue(queue: *const Queue) {
+            drop(unsafe { Arc::from_raw(queue) });
         }
         raw::LapizExecutor {
             tick: Some(tick),
             close: Some(close),
-            user_data: UserData::new(self).into_raw(),
-            drop: Some(drop_raw::<UnityExecutor>),
+            user_data: Arc::into_raw(self.0),
+            drop: Some(drop_queue),
         }
     }
 }
 
 /// Tasks to poll on the next frame, or `None` once closed.
 #[derive(Debug)]
-struct Queue(Mutex<Option<Vec<Runnable>>>);
+pub struct Queue(Mutex<Option<Vec<Runnable>>>);
 
 impl Queue {
     fn push(&self, runnable: Runnable) {

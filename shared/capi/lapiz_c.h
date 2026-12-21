@@ -51,6 +51,8 @@ typedef struct LapizRedecoratorRegistration LapizRedecoratorRegistration; /* Lap
 typedef struct LapizObjectStateContainer LapizObjectStateContainer;       /* native, owned by the caller */
 typedef struct LapizHookHandle LapizHookHandle;                           /* Lapiz.Affinity.HookHandle */
 typedef struct LapizInjectedSlot LapizInjectedSlot;                       /* native safe_ptr<Il2CppObject*> */
+typedef struct LapizTask LapizTask;                                       /* System.Threading.Tasks.Task */
+typedef struct LapizMainThreadExecutor LapizMainThreadExecutor;           /* this mod's MainThreadExecutor */
 
 /* ---- Lapiz::Zenject::Location (bit flags) ------------------------------- */
 
@@ -71,51 +73,58 @@ typedef int32_t LapizLocation;
 
 /* ---- callbacks ---------------------------------------------------------- */
 
-typedef void (*LapizDropFn)(void* user_data);
+/* The Rust values behind the callbacks. Only Rust looks inside them. */
+typedef struct LapizInstallFn LapizInstallFn;
+typedef struct LapizMutateFn LapizMutateFn;
+typedef struct LapizInstantiatedFn LapizInstantiatedFn;
+typedef struct LapizSaberFactoryFn LapizSaberFactoryFn;
+typedef struct LapizRedecorateFn LapizRedecorateFn;
+typedef struct LapizTaskQueue LapizTaskQueue;
+typedef struct LapizTaskSignal LapizTaskSignal;
 
 typedef struct LapizInstallCallback {
-    void (*invoke)(void* user_data, LapizDiContainer* container);
-    void* user_data;
-    LapizDropFn drop;
+    void (*invoke)(LapizInstallFn* user_data, LapizDiContainer* container);
+    LapizInstallFn* user_data;
+    void (*drop)(LapizInstallFn* user_data);
 } LapizInstallCallback;
 
 typedef struct LapizMutateCallback {
-    void (*invoke)(void* user_data, LapizSceneDecoratorContext* context, Il2CppObject* instance);
-    void* user_data;
-    LapizDropFn drop;
+    void (*invoke)(LapizMutateFn* user_data, LapizSceneDecoratorContext* context, Il2CppObject* instance);
+    LapizMutateFn* user_data;
+    void (*drop)(LapizMutateFn* user_data);
 } LapizMutateCallback;
 
 typedef struct LapizInstantiatedCallback {
-    void (*invoke)(void* user_data, LapizInjectContext* context, Il2CppObject* instance);
-    void* user_data;
-    LapizDropFn drop;
+    void (*invoke)(LapizInstantiatedFn* user_data, LapizInjectContext* context, Il2CppObject* instance);
+    LapizInstantiatedFn* user_data;
+    void (*drop)(LapizInstantiatedFn* user_data);
 } LapizInstantiatedCallback;
 
 typedef struct LapizSaberModelFactory {
-    LapizSaberModelController* (*invoke)(void* user_data);
-    void* user_data;
-    LapizDropFn drop;
+    LapizSaberModelController* (*invoke)(LapizSaberFactoryFn* user_data);
+    LapizSaberFactoryFn* user_data;
+    void (*drop)(LapizSaberFactoryFn* user_data);
 } LapizSaberModelFactory;
 
 typedef struct LapizRedecorateCallback {
-    Il2CppObject* (*invoke)(void* user_data, Il2CppObject* prefab);
-    void* user_data;
-    LapizDropFn drop;
+    Il2CppObject* (*invoke)(LapizRedecorateFn* user_data, Il2CppObject* prefab);
+    LapizRedecorateFn* user_data;
+    void (*drop)(LapizRedecorateFn* user_data);
 } LapizRedecorateCallback;
 
-/* Invoked at most once. `drop` runs whether or not it was invoked. */
-typedef struct LapizOnceCallback {
-    void (*invoke)(void* user_data);
-    void* user_data;
-    LapizDropFn drop;
-} LapizOnceCallback;
+/* Wakes the Rust future that waits for a C# task. */
+typedef struct LapizTaskContinuation {
+    void (*invoke)(const LapizTaskSignal* user_data); /* the task completed */
+    const LapizTaskSignal* user_data;
+    void (*drop)(const LapizTaskSignal* user_data);
+} LapizTaskContinuation;
 
 /* A Rust executor, owned by the il2cpp object it is installed as. */
 typedef struct LapizExecutor {
-    void (*tick)(void* user_data);  /* once per frame, on the main thread */
-    void (*close)(void* user_data); /* the container was disposed */
-    void* user_data;
-    LapizDropFn drop;               /* the il2cpp object was collected */
+    void (*tick)(const LapizTaskQueue* user_data);  /* once per frame, on the main thread */
+    void (*close)(const LapizTaskQueue* user_data); /* the container was disposed */
+    const LapizTaskQueue* user_data;
+    void (*drop)(const LapizTaskQueue* user_data);  /* the il2cpp object was collected */
 } LapizExecutor;
 
 /* ---- errors ------------------------------------------------------------- */
@@ -282,21 +291,17 @@ LAPIZ_EXPORT bool lapiz_executor_install(LapizDiContainer* container, LapizExecu
 
 /* The MainThreadExecutor bound in `container` or one of its parents. NULL with
  * no error set if there is none. */
-LAPIZ_EXPORT Il2CppObject* lapiz_executor_resolve(LapizDiContainer* container);
+LAPIZ_EXPORT LapizMainThreadExecutor* lapiz_executor_resolve(LapizDiContainer* container);
 
 /* The class of this mod's MainThreadExecutor, or NULL on error. */
 LAPIZ_EXPORT const Il2CppClass* lapiz_executor_class(void);
 
-/* The `user_data` that `executor`, a MainThreadExecutor, was installed with. */
-LAPIZ_EXPORT void* lapiz_executor_user_data(Il2CppObject* executor);
+/* The queue that `executor` was installed with, which it still owns. */
+LAPIZ_EXPORT const LapizTaskQueue* lapiz_executor_queue(const LapizMainThreadExecutor* executor);
 
-/* Runs `callback` on the main thread through Lapiz's MainThreadScheduler:
- * immediately if already there, otherwise on its next tick. */
-LAPIZ_EXPORT bool lapiz_async_schedule(LapizOnceCallback callback);
-
-/* Invokes `callback` when `task`, a System.Threading.Tasks.Task, completes, on
- * whichever thread C# picks. Also works if it has already completed. */
-LAPIZ_EXPORT bool lapiz_task_on_completed(Il2CppObject* task, LapizOnceCallback callback);
+/* Invokes `continuation` when `task` completes, on whichever thread C# picks.
+ * Also works if it has already completed. */
+LAPIZ_EXPORT bool lapiz_task_on_completed(LapizTask* task, LapizTaskContinuation continuation);
 
 #ifdef __cplusplus
 }

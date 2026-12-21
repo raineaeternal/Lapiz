@@ -1,12 +1,11 @@
 //! `Lapiz::Objects`: prefab redecoration and object state snapshots.
 
-use std::ptr::{self, NonNull};
+use std::ptr::NonNull;
 
 use libil2cpp::{Gc, Il2CppObject, RefType, Type};
 
 use crate::{
     Result, callback, class,
-    error::{check, check_ptr},
     lapiz_raw as raw,
     zenject::DiContainer,
 };
@@ -27,19 +26,19 @@ impl ObjectStateContainer {
     /// If `T`'s class cannot be found.
     pub fn new<T: RefType>(main_parent: &mut T) -> Result<Self> {
         class::require_subclass::<T>("UnityEngine", "Transform")?;
-        let transform = ptr::from_mut(main_parent).cast();
-        check_ptr(unsafe { raw::lapiz_object_state_container_new(transform) }).map(Self)
+        let transform = raw::safe::handle_mut::<_, raw::LapizTransform>(main_parent);
+        raw::safe::object_state_container_new(transform).map(Self)
     }
 
     /// Restores every snapshotted object that still exists.
     pub fn revert(&mut self) -> Result<()> {
-        check(unsafe { raw::lapiz_object_state_container_revert(self.0.as_ptr()) })
+        raw::safe::object_state_container_revert(self.0)
     }
 }
 
 impl Drop for ObjectStateContainer {
     fn drop(&mut self) {
-        unsafe { raw::lapiz_object_state_container_free(self.0.as_ptr()) }
+        raw::safe::object_state_container_free(self.0)
     }
 }
 
@@ -74,22 +73,19 @@ impl RedecoratorRegistration {
         TContainer: Type,
         F: Fn(Gc<TPrefab>) -> Gc<TPrefab> + Send + Sync + 'static,
     {
-        let prefab_type = ptr::from_ref(TPrefab::type_().reflection_object()).cast_mut();
-        let container_type = ptr::from_ref(TContainer::type_().reflection_object()).cast_mut();
-        let registration = check_ptr(unsafe {
-            raw::lapiz_redecorator_registration_new(
-                contract.as_ptr().cast(),
-                contract.len(),
-                prefab_type,
-                container_type,
-                priority,
-                chain,
-                callback::redecorate::<TPrefab, F>(redecorate),
-            )
-        })?;
+        let prefab_type = class::reflection_of::<TPrefab>();
+        let container_type = class::reflection_of::<TContainer>();
+        let registration = raw::safe::redecorator_registration_new(
+            contract,
+            prefab_type,
+            container_type,
+            priority,
+            chain,
+            callback::redecorate::<TPrefab, F>(redecorate),
+        )?;
         // Bind right away: from here the container keeps the object alive.
-        check(unsafe { raw::lapiz_redecorator_registration_bind(registration.as_ptr(), container) })?;
-        Ok(Self(registration))
+        raw::safe::redecorator_registration_bind(registration, container.into())?;
+        Ok(Self(registration.into()))
     }
 
     /// The underlying `TemplateRedecoratorRegistration*`.

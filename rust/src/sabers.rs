@@ -1,12 +1,11 @@
 //! `Lapiz::Sabers`: custom saber models.
 
-use std::ptr::{self, NonNull};
+use std::ptr::NonNull;
 
-use libil2cpp::{Gc, Il2CppObject, RefType, Type};
+use libil2cpp::{Gc, Il2CppClass, Il2CppObject, NonNullGc, RefType, Type};
 
 use crate::{
     Result, callback, class,
-    error::{check, check_ptr},
     lapiz_raw as raw,
     zenject::DiContainer,
 };
@@ -14,13 +13,13 @@ use crate::{
 const NAMESPACE: &str = "";
 const SABER_MODEL_CONTROLLER: &str = "SaberModelController";
 
-fn saber_model<T: Type>() -> Result<*mut libil2cpp::Il2CppClass> {
+fn saber_model<T: Type>() -> Result<NonNull<Il2CppClass>> {
     class::require_subclass::<T>(NAMESPACE, SABER_MODEL_CONTROLLER)
 }
 
-fn prefab<T: RefType>(prefab: &mut T) -> Result<*mut raw::LapizSaberModelController> {
+fn prefab<T: RefType>(prefab: &mut T) -> Result<NonNullGc<raw::LapizSaberModelController>> {
     saber_model::<T>()?;
-    Ok(ptr::from_mut(prefab).cast())
+    Ok(raw::safe::handle_mut::<_, raw::LapizSaberModelController>(prefab))
 }
 
 /// A bound saber model registration: Lapiz's `SaberModelRegistrationWrapper`.
@@ -42,7 +41,7 @@ impl SaberModelRegistration {
     /// If `T`'s class cannot be found.
     pub fn from_type<T: Type>(container: &mut DiContainer, priority: i32) -> Result<Self> {
         let ty = saber_model::<T>()?;
-        Self::bind(container, unsafe { raw::lapiz_saber_model_registration_from_type(ty, ptr::null(), priority) })
+        Self::bind(container, raw::safe::saber_model_registration_from_type(ty, None, priority))
     }
 
     /// Instantiates `L` for the left hand and `R` for the right.
@@ -51,7 +50,10 @@ impl SaberModelRegistration {
     /// If either class cannot be found.
     pub fn from_types<L: Type, R: Type>(container: &mut DiContainer, priority: i32) -> Result<Self> {
         let (left, right) = (saber_model::<L>()?, saber_model::<R>()?);
-        Self::bind(container, unsafe { raw::lapiz_saber_model_registration_from_type(left, right, priority) })
+        Self::bind(
+            container,
+            raw::safe::saber_model_registration_from_type(left, Some(right), priority),
+        )
     }
 
     /// Clones `prefab` for both hands.
@@ -60,9 +62,10 @@ impl SaberModelRegistration {
     /// If `T`'s class cannot be found.
     pub fn from_prefab<T: RefType>(container: &mut DiContainer, prefab: &mut T, priority: i32) -> Result<Self> {
         let model = self::prefab(prefab)?;
-        Self::bind(container, unsafe {
-            raw::lapiz_saber_model_registration_from_prefab(model, ptr::null_mut(), priority)
-        })
+        Self::bind(
+            container,
+            raw::safe::saber_model_registration_from_prefab(model, None, priority),
+        )
     }
 
     /// Clones `left` for the left hand and `right` for the right.
@@ -76,7 +79,10 @@ impl SaberModelRegistration {
         priority: i32,
     ) -> Result<Self> {
         let (left, right) = (prefab(left)?, prefab(right)?);
-        Self::bind(container, unsafe { raw::lapiz_saber_model_registration_from_prefab(left, right, priority) })
+        Self::bind(
+            container,
+            raw::safe::saber_model_registration_from_prefab(left, Some(right), priority),
+        )
     }
 
     /// Calls `factory` to build the model for both hands.
@@ -89,13 +95,14 @@ impl SaberModelRegistration {
         F: Fn() -> Gc<T> + Send + Sync + 'static,
     {
         saber_model::<T>()?;
-        Self::bind(container, unsafe {
-            raw::lapiz_saber_model_registration_from_factory(
+        Self::bind(
+            container,
+            raw::safe::saber_model_registration_from_factory(
                 callback::saber_factory::<T, F>(factory),
                 callback::no_saber_factory(),
                 priority,
-            )
-        })
+            ),
+        )
     }
 
     /// Calls `left` and `right` to build each hand's model.
@@ -111,20 +118,21 @@ impl SaberModelRegistration {
     {
         saber_model::<L>()?;
         saber_model::<R>()?;
-        Self::bind(container, unsafe {
-            raw::lapiz_saber_model_registration_from_factory(
+        Self::bind(
+            container,
+            raw::safe::saber_model_registration_from_factory(
                 callback::saber_factory::<L, FL>(left),
                 callback::saber_factory::<R, FR>(right),
                 priority,
-            )
-        })
+            ),
+        )
     }
 
     /// Binds a freshly made wrapper, so the container keeps it alive.
-    fn bind(container: &mut DiContainer, wrapper: *mut raw::LapizSaberModelRegistrationWrapper) -> Result<Self> {
-        let wrapper = check_ptr(wrapper)?;
-        check(unsafe { raw::lapiz_saber_model_registration_bind(wrapper.as_ptr(), container) })?;
-        Ok(Self(wrapper))
+    fn bind(container: &mut DiContainer, wrapper: Result<NonNullGc<raw::LapizSaberModelRegistrationWrapper>>) -> Result<Self> {
+        let wrapper = wrapper?;
+        raw::safe::saber_model_registration_bind(wrapper, container.into())?;
+        Ok(Self(wrapper.into()))
     }
 
     /// The underlying `SaberModelRegistrationWrapper*`.

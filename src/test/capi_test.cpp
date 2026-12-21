@@ -14,10 +14,10 @@ namespace {
     }
 
     std::atomic_int drops = 0;
-    void CountDrop(void*) { drops++; }
+    void CountDrop(LapizInstallFn*) { drops++; }
 
     std::atomic_bool menuInstalled = false;
-    void OnMenuInstall(void*, LapizDiContainer* container) {
+    void OnMenuInstall(LapizInstallFn*, LapizDiContainer* container) {
         if (!container) {
             LOG_FAIL("C API install callback got a null container");
         } else if (!menuInstalled.exchange(true)) {

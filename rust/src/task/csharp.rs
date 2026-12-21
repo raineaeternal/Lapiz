@@ -17,7 +17,7 @@ use bs_cordl::System::Threading::Tasks::{Task, Task_1};
 use libil2cpp::{Argument, Gc, Il2CppException, NonNullGc, Returned, SafePtr, Type};
 
 use super::TaskExt;
-use crate::{Error, Result, callback, error::check, lapiz_raw as raw};
+use crate::{Error, Result, lapiz_raw as raw};
 
 /// A [`Future`] over a C# `Task`. Usually made by [`TaskExt::as_task`].
 ///
@@ -149,7 +149,7 @@ struct Completion(Option<Arc<Signal>>);
 
 /// Set by the C# continuation.
 #[derive(Debug, Default)]
-struct Signal {
+pub struct Signal {
     completed: AtomicBool,
     waker: AtomicWaker,
 }
@@ -185,12 +185,22 @@ impl Completion {
 /// Asks C# to set `signal` when `task` completes, on whichever thread
 /// completes it.
 fn signal_on_completion(task: NonNullGc<Task>, signal: Arc<Signal>) -> Result<()> {
-    let continuation = callback::once(move || {
+    // SAFETY, for both: the shim passes the pointer from `Arc::into_raw`, and
+    // calls `drop_signal` once, last.
+    unsafe extern "C" fn complete(signal: *const Signal) {
+        let signal = unsafe { &*signal };
         signal.completed.store(true, Ordering::Release);
         signal.waker.wake();
-    });
-    let task = NonNull::from(task).as_ptr().cast();
-    check(unsafe { raw::lapiz_task_on_completed(task, continuation) })
+    }
+    unsafe extern "C" fn drop_signal(signal: *const Signal) {
+        drop(unsafe { Arc::from_raw(signal) });
+    }
+    let continuation = raw::LapizTaskContinuation {
+        invoke: Some(complete),
+        user_data: Arc::into_raw(signal),
+        drop: Some(drop_signal),
+    };
+    raw::safe::task_on_completed(task, continuation)
 }
 
 /// The error for an exception that a `bs_cordl` call returned.

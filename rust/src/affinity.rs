@@ -45,7 +45,7 @@ use std::{
 
 use libil2cpp::{Gc, Il2CppClass, Il2CppObject, MethodInfo, RefType};
 
-use crate::{Result, class, error::check_ptr, lapiz_raw as raw, zenject::DiContainer};
+use crate::{Result, class, lapiz_raw as raw, zenject::DiContainer};
 
 /// What an affinity hook replaces.
 #[derive(Debug, Clone, Copy)]
@@ -76,7 +76,7 @@ unsafe impl Sync for InjectedSlot {}
 impl InjectedSlot {
     /// Allocates an empty slot. It is never freed, so create slots in statics.
     pub fn new() -> Self {
-        Self(NonNull::new(unsafe { raw::lapiz_injected_slot_new() }).expect("lapiz_injected_slot_new returned null"))
+        Self(raw::safe::injected_slot_new())
     }
 
     /// The injected object, or null while the hook is not installed.
@@ -84,7 +84,8 @@ impl InjectedSlot {
     /// # Safety
     /// The slot must belong to a hook built with `inject::<T>`.
     pub unsafe fn get<T: RefType>(&self) -> Gc<T> {
-        Gc::new(unsafe { raw::lapiz_injected_slot_get(self.0.as_ptr()) }.cast::<T>())
+        let mut object = raw::safe::injected_slot_get(self.0);
+        Gc::new(object.get_pointer_mut().cast::<T>())
     }
 
     fn as_ptr(&self) -> *mut raw::LapizInjectedSlot {
@@ -115,7 +116,7 @@ pub struct HookBuilder {
     before: Vec<String>,
     after: Vec<String>,
     is_final: bool,
-    injected: Option<(*mut Il2CppClass, &'static InjectedSlot)>,
+    injected: Option<(NonNull<Il2CppClass>, &'static InjectedSlot)>,
 }
 
 impl HookBuilder {
@@ -191,9 +192,8 @@ impl HookBuilder {
     /// Fails if the target cannot be resolved. If flamingo later refuses the
     /// hook, Lapiz aborts the game.
     pub fn install(self, container: &mut DiContainer) -> Result<HookHandle> {
-        fn s(value: &str) -> raw::LapizStr {
-            raw::LapizStr { data: value.as_ptr().cast(), len: value.len() }
-        }
+        use raw::safe::str_slice as s;
+
         let before: Vec<raw::LapizStr> = self.before.iter().map(|m| s(m)).collect();
         let after: Vec<raw::LapizStr> = self.after.iter().map(|m| s(m)).collect();
         let (target, method) = match self.target {
@@ -202,7 +202,7 @@ impl HookBuilder {
         };
         let (injected_class, injected) = self
             .injected
-            .map_or((ptr::null_mut(), ptr::null_mut()), |(class, slot)| (class, slot.as_ptr()));
+            .map_or((ptr::null_mut(), ptr::null_mut()), |(class, slot)| (class.as_ptr(), slot.as_ptr()));
 
         let desc = raw::LapizAffinityHook {
             mod_id: s(&self.mod_id),
@@ -221,7 +221,7 @@ impl HookBuilder {
             injected_class,
             injected,
         };
-        check_ptr(unsafe { raw::lapiz_affinity_hook_install(&desc, container) }).map(HookHandle)
+        raw::safe::affinity_hook_install(&desc, container.into()).map(|handle| HookHandle(handle.into()))
     }
 }
 
@@ -259,7 +259,7 @@ impl HookHandle {
     /// # Safety
     /// The container it was bound into must still be alive.
     pub unsafe fn is_installed(self) -> bool {
-        unsafe { raw::lapiz_hook_handle_is_installed(self.as_ptr()) }
+        raw::safe::hook_handle_is_installed(self.0.into())
     }
 
     /// Uninstalls the hook before its container is disposed. Returns false if
@@ -268,7 +268,7 @@ impl HookHandle {
     /// # Safety
     /// The container it was bound into must still be alive.
     pub unsafe fn uninstall(self) -> bool {
-        unsafe { raw::lapiz_hook_handle_uninstall(self.as_ptr()) }
+        raw::safe::hook_handle_uninstall(self.0.into())
     }
 }
 
