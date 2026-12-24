@@ -4,20 +4,16 @@ use std::{
     future::Future,
     pin::Pin,
     ptr::NonNull,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     task::{Context, Poll, ready},
     time::Duration,
 };
 
-use atomic_waker::AtomicWaker;
 use bs_cordl::System::Threading::Tasks::{Task, Task_1};
 use libil2cpp::{Argument, NonNullGc, Returned, SafePtr, Type};
 
 use super::TaskExt;
-use crate::{Error, Result, lapiz_raw as raw};
+use crate::{Error, Result, lapiz_raw as raw, signal::Signal};
 
 /// A [`Future`] over a C# `Task`. Usually made by [`TaskExt::as_task`].
 ///
@@ -147,30 +143,17 @@ where
 #[derive(Debug, Default)]
 struct Completion(Option<Arc<Signal>>);
 
-/// Set by the C# continuation.
-#[derive(Debug, Default)]
-pub struct Signal {
-    completed: AtomicBool,
-    waker: AtomicWaker,
-}
-
 impl Completion {
     /// Ready once `task`, which must be the same one each time, has completed.
     /// Fails if it faulted or was canceled.
     fn poll(&mut self, mut task: NonNullGc<Task>, cx: &mut Context<'_>) -> Poll<Result<()>> {
         if let Some(signal) = &self.0 {
-            // Register first, so that a completion in between is not missed.
-            signal.waker.register(cx.waker());
-            if !signal.completed.load(Ordering::Acquire) {
-                return Poll::Pending;
-            }
+            ready!(signal.poll(cx));
         } else if !task.get_IsCompleted().map_err(Error::from)? {
             let signal = Arc::new(Signal::default());
-            signal.waker.register(cx.waker());
             // Also signals if the task has completed since the check above.
             signal_on_completion(task, Arc::clone(&signal))?;
-            self.0 = Some(signal);
-            return Poll::Pending;
+            ready!(self.0.insert(signal).poll(cx));
         }
 
         if !task.get_IsCompletedSuccessfully().map_err(Error::from)? {
@@ -188,9 +171,7 @@ fn signal_on_completion(task: NonNullGc<Task>, signal: Arc<Signal>) -> Result<()
     // SAFETY, for both: the shim passes the pointer from `Arc::into_raw`, and
     // calls `drop_signal` once, last.
     unsafe extern "C" fn complete(signal: *const Signal) {
-        let signal = unsafe { &*signal };
-        signal.completed.store(true, Ordering::Release);
-        signal.waker.wake();
+        unsafe { &*signal }.finish();
     }
     unsafe extern "C" fn drop_signal(signal: *const Signal) {
         drop(unsafe { Arc::from_raw(signal) });

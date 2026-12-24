@@ -129,11 +129,10 @@ where
 impl From<Gc<Il2CppException>> for Error {
     fn from(e: Gc<Il2CppException>) -> Self {
         // Root it first: making the message calls C#, which may run the GC.
-        let exception = NonNullGc::new(e).map(|e| SafePtr::new(e.into_exception()));
-        let error = Self::new(e.to_string());
-        match exception {
-            Some(exception) => error.with_exception(exception),
-            None => error,
+        let exception = SafePtr::new(e.into_exception());
+        match NonNullGc::new(e) {
+            Some(e) => Self::new_exception(e.to_string(), exception),
+            None => Self::new_exception("the C# exception is null", exception),
         }
     }
 }

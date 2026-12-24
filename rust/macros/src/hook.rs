@@ -1,5 +1,6 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
+use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
 use syn::{
     Attribute, Error, Expr, FnArg, Ident, ItemFn, LitStr, Pat, PatType, Path, ReturnType, Token,
@@ -54,7 +55,7 @@ impl Parse for HookArgs {
                 Some(name) if !class.segments.is_empty() => Target::Method {
                     class,
                     method,
-                    name: name.to_string(),
+                    name: name.unraw().to_string(),
                 },
                 _ => {
                     return Err(Error::new_spanned(
@@ -172,7 +173,7 @@ fn validate(item: &ItemFn) -> syn::Result<()> {
     if let Some(abi) = &sig.abi {
         return Err(Error::new_spanned(
             abi,
-            "remove the ABI: the macro generates the `extern \"C\"` function",
+            "remove the ABI: the macro generates the `extern \"C-unwind\"` function",
         ));
     }
     if !sig.generics.params.is_empty() || sig.generics.where_clause.is_some() {
@@ -271,7 +272,7 @@ pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
     let ret_actual = quote!(<#ret as #il2cpp::Return>::Actual);
     let native_ty = {
         let this_actual = this_actual.iter();
-        quote!(extern "C" fn(#(#this_actual,)* #(#param_actuals,)* *const #il2cpp::MethodInfo) -> #ret_actual)
+        quote!(extern "C-unwind" fn(#(#this_actual,)* #(#param_actuals,)* *const #il2cpp::MethodInfo) -> #ret_actual)
     };
 
     // Native hook: convert arguments, run the body.
@@ -369,11 +370,12 @@ pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
         #(#cfgs)*
         #[doc(hidden)]
         #[inline(never)]
-        extern "C" fn #hook_fn(
+        extern "C-unwind" fn #hook_fn(
             #hook_this_param
             #(#param_names: #param_actuals,)*
             method: *const #il2cpp::MethodInfo,
         ) -> #ret_actual {
+            let _abort_on_panic = #private::AbortOnPanic::new();
             let _method_scope = #private::enter(method);
             #(#others)*
             #unsafety fn inner(#inner_inputs) -> #ret #block
@@ -503,6 +505,9 @@ mod tests {
         };
         assert_eq!(quote::quote!(#class).to_string(), "game :: PauseController");
         assert_eq!(name, "Pause");
+
+        let args = parse(quote::quote!(Pattern::r#match)).unwrap();
+        assert!(matches!(&args.target, Target::Method { name, .. } if name == "match"));
     }
 
     #[test]

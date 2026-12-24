@@ -51,8 +51,6 @@ fn generate_bindings(header: &Path, out: &Path, is_android: bool) -> Result<(), 
              |LapizScopeConcreteIdArgConditionCopyNonLazyBinder\
              |LapizNameTransformScopeConcreteIdArgConditionCopyNonLazyBinder\
              |LapizGameObjectCreationParameters\
-             |LapizTask|LapizMainThreadExecutor|LapizTaskQueue|LapizTaskSignal\
-             |LapizIEnumerator|LapizEnumeratorState\
              |LapizInstallFn|LapizMutateFn|LapizInstantiatedFn|LapizSaberFactoryFn|LapizRedecorateFn",
         )
         .raw_line("pub use ::libil2cpp::{Il2CppClass, Il2CppObject, Il2CppReflectionType, MethodInfo};")
@@ -67,8 +65,6 @@ fn generate_bindings(header: &Path, out: &Path, is_android: bool) -> Result<(), 
              LapizNameTransformScopeConcreteIdArgConditionCopyNonLazyBinder, \
              GameObjectCreationParameters as LapizGameObjectCreationParameters};",
         )
-        .raw_line("pub use ::bs_cordl::System::Threading::Tasks::Task as LapizTask;")
-        .raw_line("pub use ::bs_cordl::System::Collections::IEnumerator as LapizIEnumerator;")
         // Rust values that the shim only passes back, so that both sides use
         // typed pointers instead of void*.
         .raw_line(
@@ -76,13 +72,24 @@ fn generate_bindings(header: &Path, out: &Path, is_android: bool) -> Result<(), 
              InstantiatedFn as LapizInstantiatedFn, SaberFactoryFn as LapizSaberFactoryFn, \
              RedecorateFn as LapizRedecorateFn};",
         )
-        .raw_line(
-            "pub use crate::{coroutine::enumerator::State as LapizEnumeratorState, \
-             task::csharp::Signal as LapizTaskSignal, \
-             task::executor::{MainThreadExecutor as LapizMainThreadExecutor, Queue as LapizTaskQueue}};",
-        )
         .prepend_enum_name(false)
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()));
+
+    // Without `async` these Rust types do not exist, and bindgen makes opaque ones.
+    if cfg!(feature = "async") {
+        builder = builder
+            .blocklist_type(
+                "LapizTask|LapizMainThreadExecutor|LapizTaskQueue|LapizTaskSignal\
+                 |LapizIEnumerator|LapizEnumeratorState",
+            )
+            .raw_line("pub use ::bs_cordl::System::Threading::Tasks::Task as LapizTask;")
+            .raw_line("pub use ::bs_cordl::System::Collections::IEnumerator as LapizIEnumerator;")
+            .raw_line(
+                "pub use crate::{coroutine::enumerator::State as LapizEnumeratorState, \
+                 signal::Signal as LapizTaskSignal, \
+                 task::executor::{MainThreadExecutor as LapizMainThreadExecutor, Queue as LapizTaskQueue}};",
+            );
+    }
 
     if is_android && let Some(sysroot) = env::var_os("CARGO_NDK_SYSROOT_PATH") {
         builder = builder.clang_arg(format!("--sysroot={}", Path::new(&sysroot).display()));

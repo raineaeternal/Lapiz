@@ -230,8 +230,6 @@ cargo ndk -t arm64-v8a build --release --examples --features tokio
 # target/aarch64-linux-android/release/examples/lib<name>.so
 ```
 
-The examples only build for Android.
-
 ### Affinity hooks
 
 Affinity hooks install when their container is ready and uninstall when it is disposed. `#[affinity_hook]` works like quest-hook-rs's `#[hook]` and maps to `MAKE_AFFINITY_HOOK`:
@@ -254,6 +252,7 @@ zenjector.install(Location::GAME_CORE, |container| {
 - Target a method by `"Namespace", "Class", "Method"` or by path (`PauseController::Pause`), which is type-checked at compile time.
 - Options: `before = ...`, `after = ...`, `final`, `mod_id = ...` and `version = ...`. `mod_id` and `version` default to the package's.
 - Write the C# signature, `this` first. `install` checks it against the method, like `MAKE_AFFINITY_HOOK_MATCH`. The trailing `MethodInfo*` is handled for you.
+- C# exceptions pass through the hook to its caller, for example from `original`. This needs the `unwind` panic strategy, which is Rust's default. A Rust panic that would leave the hook aborts the game.
 - If flamingo refuses the hook when Zenject installs it, Lapiz aborts the game.
 - quest-hook-rs hooks share flamingo's ordering with affinity hooks when quest-hook-rs uses its `flamingo` backend.
 

@@ -34,6 +34,7 @@ pub trait TaskExt {
     type Future: Future + From<Error>;
 
     /// A future that completes when the C# task does.
+    #[allow(clippy::wrong_self_convention)] // Takes pointers, which are cheap to move.
     fn as_task(self) -> Self::Future;
 }
 
@@ -83,7 +84,6 @@ where
     }
 }
 
-
 // TODO: Support ValueTask and ValueTask_1<T> WITHOUT boxing, so that we can await them without allocating a Task.
 impl TaskExt for ValueTask {
     type Future = CSharpTask;
@@ -105,7 +105,10 @@ where
 }
 
 /// What `bs_cordl` methods return.
-impl<T> TaskExt for libil2cpp::Result<T> where T: TaskExt {
+impl<T> TaskExt for libil2cpp::Result<T>
+where
+    T: TaskExt,
+{
     type Future = T::Future;
 
     fn as_task(self) -> T::Future {

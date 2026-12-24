@@ -42,6 +42,7 @@ use crate::Error;
 /// The compiler infers `Via`, as for [`Yieldable`].
 pub trait CoroutineExt<Via> {
     /// Waits for this as C#'s `yield return` does.
+    #[allow(clippy::wrong_self_convention)] // Takes pointers, which are cheap to move.
     fn as_coroutine(self) -> CSharpCoroutine;
 }
 

@@ -62,7 +62,7 @@ mod promise;
 mod tokio;
 
 pub use csharp::{CSharpTask, CSharpTaskResult, sleep};
-pub use executor::{UnityExecutor, JoinHandle, MainThreadExecutor};
+pub use executor::{JoinHandle, MainThreadExecutor, UnityExecutor};
 pub use ext::TaskExt;
 pub use player_loop::{wait_for_end_of_frame, wait_for_fixed_update};
 pub use promise::{IntoIl2CppTask, TaskOutput};

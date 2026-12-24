@@ -21,7 +21,9 @@ use crate::{
 };
 
 pub struct InstallFn(Box<dyn Fn(&mut DiContainer) + Send + Sync>);
+#[allow(clippy::type_complexity)]
 pub struct MutateFn(Box<dyn Fn(&mut SceneDecoratorContext, *mut Il2CppObject) + Send + Sync>);
+#[allow(clippy::type_complexity)]
 pub struct InstantiatedFn(Box<dyn Fn(&mut InjectContext, &mut Il2CppObject) + Send + Sync>);
 pub struct SaberFactoryFn(Box<dyn Fn() -> *mut LapizSaberModelController + Send + Sync>);
 pub struct RedecorateFn(Box<dyn Fn(*mut Il2CppObject) -> *mut Il2CppObject + Send + Sync>);

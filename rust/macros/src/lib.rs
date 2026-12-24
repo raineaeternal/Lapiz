@@ -33,6 +33,11 @@ use syn::{ItemFn, parse_macro_input};
 /// Write the C# signature, with `this` first for instance methods. The
 /// trailing `MethodInfo*` is handled by the macro.
 ///
+/// A C# exception, such as one thrown by the original method, passes through
+/// the hook to its caller. This needs the `unwind` panic strategy, and must not
+/// cross a `catch_unwind`, which aborts on it. A Rust panic that would leave
+/// the hook aborts the game.
+///
 /// The function becomes a static with:
 ///
 /// * `original(args...)`: calls the next hook. Panics if not installed.

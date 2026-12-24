@@ -226,10 +226,10 @@ pub(crate) mod safe {
 
     /// Binds a view controller created on a new GameObject. The binder keeps
     /// the returned binding chain alive.
-    pub fn from_new_component_as_view_controller<'a>(
-        binder: &'a mut LapizFromBinder,
+    pub fn from_new_component_as_view_controller(
+        binder: &mut LapizFromBinder,
         callback: LapizInstantiatedCallback,
-    ) -> Result<&'a mut LapizScopeConcreteIdArgConditionCopyNonLazyBinder> {
+    ) -> Result<&mut LapizScopeConcreteIdArgConditionCopyNonLazyBinder> {
         // SAFETY: the shim returns a live binding owned by `binder`.
         check_ptr(unsafe {
             lapiz_from_new_component_as_view_controller(ptr::from_mut(binder), callback)

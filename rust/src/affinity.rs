@@ -36,6 +36,9 @@
 //!
 //! Hooks use the C# signature, with `this` first for instance methods.
 //! `install` checks it against the target method.
+//!
+//! C# exceptions pass through hooks, for example from the original method to its
+//! caller. A Rust panic that would leave a hook aborts the game.
 
 use std::{
     ffi::c_void,
@@ -123,7 +126,7 @@ impl HookBuilder {
     /// Starts a hook named `name`, owned by the mod `mod_id`.
     ///
     /// # Safety
-    /// `hook` must be an `extern "C"` function with exactly `target`'s
+    /// `hook` must be an `extern "C-unwind"` function with exactly `target`'s
     /// signature, `target` must be valid, and `trampoline` must belong to this
     /// hook alone.
     pub unsafe fn new(
@@ -278,10 +281,12 @@ pub mod __private {
     use std::{
         cell::Cell,
         ffi::c_void,
+        process,
         sync::{
             OnceLock,
             atomic::{AtomicPtr, Ordering},
         },
+        thread,
     };
 
     use libil2cpp::{Il2CppClass, MethodInfo, Parameters, Return, ThisParameter, WrapRaw};
@@ -370,6 +375,28 @@ pub mod __private {
         }
     }
 
+    /// Aborts if a Rust panic is about to leave a hook, as il2cpp cannot handle
+    /// one. C# exceptions do not count as panics, so they pass. `catch_unwind`
+    /// would abort on those too.
+    pub struct AbortOnPanic {
+        already_panicking: bool,
+    }
+
+    impl AbortOnPanic {
+        #[allow(clippy::new_without_default)]
+        pub fn new() -> Self {
+            Self { already_panicking: thread::panicking() }
+        }
+    }
+
+    impl Drop for AbortOnPanic {
+        fn drop(&mut self) {
+            if !self.already_panicking && thread::panicking() {
+                process::abort();
+            }
+        }
+    }
+
     /// The innermost running hook's `MethodInfo` on this thread, or null.
     pub fn current_method() -> *const MethodInfo {
         CURRENT_METHOD.with(Cell::get)
@@ -417,12 +444,12 @@ mod tests {
         value
     }
 
-    extern "C" fn double(x: i32, _method: *const MethodInfo) -> i32 {
+    extern "C-unwind" fn double(x: i32, _method: *const MethodInfo) -> i32 {
         x * 2
     }
 
     /// Returns the `MethodInfo` pointer's low bits.
-    extern "C" fn method_low_bits(_x: i32, method: *const MethodInfo) -> i32 {
+    extern "C-unwind" fn method_low_bits(_x: i32, method: *const MethodInfo) -> i32 {
         method as usize as i32
     }
 
@@ -461,6 +488,27 @@ mod tests {
         unit_return.original(1);
     }
 
+    #[affinity_hook("", "Panics", "Panics")]
+    fn panics() {
+        panic!("boom");
+    }
+
+    #[test]
+    fn a_panic_leaving_a_hook_aborts() {
+        const CHILD: &str = "LAPIZ_RS_ABORT_TEST_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let _ = std::panic::catch_unwind(|| __affinity_hook_panics(std::ptr::null()));
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "affinity::tests::a_panic_leaving_a_hook_aborts", "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("boom"));
+    }
+
     #[test]
     fn hooks_keep_their_bodies() {
         assert_eq!(__affinity_hook_injected_hook(3, std::ptr::null()), 3);
@@ -473,6 +521,8 @@ mod tests {
     /// Never called (needs the Android shim); pins the generated API.
     #[allow(dead_code)]
     fn generated_api() {
+        // With `extern "C"`, a C# exception from the original would abort.
+        let _: extern "C-unwind" fn(i32, *const MethodInfo) -> i32 = __affinity_hook_add_then_double;
         let _: fn(&'static InjectedHookHook) -> libil2cpp::Gc<Il2CppObject> = InjectedHookHook::injected;
         let _: fn(&'static InjectedHookHook) -> crate::Result<super::HookBuilder> = InjectedHookHook::builder;
         let _: unsafe fn(&'static AddThenDoubleHook, super::HookTarget) -> super::HookBuilder =

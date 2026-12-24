@@ -11,7 +11,7 @@ links = "lapiz"
 async-task = { version = "4.7", optional = true }
 atomic-waker = { version = "1.1", optional = true }
 # Core needs only `System.Exception` (for `Error`); `async` enables the rest.
-bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag = "v4700.2.0", features = [
+bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag = "v4700.3.0", features = [
     "System+Exception",
 ] }
 lapiz_rs_macros = { path = "macros", version = "0.1.0" }
@@ -70,7 +70,7 @@ quest_build_helper = { git = "https://github.com/QuestPackageManager/quest-hook-
 # cargo ndk -t arm64-v8a build --release --examples --features tokio
 [dev-dependencies]
 # Classes used by the examples.
-bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag = "v4700.2.0", features = [
+bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag = "v4700.3.0", features = [
     "BeatmapLevelDataVersion",
     "BeatmapLevelsModel",
     "StandardLevelDetailViewController",
