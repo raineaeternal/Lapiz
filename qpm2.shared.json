@@ -3,7 +3,7 @@
   "config": {
     "configVersion": "2.0.0",
     "id": "lapiz",
-    "version": "0.3.8",
+    "version": "0.4.1",
     "additionalData": {
       "description": "Zenject utilities for Beat Saber on Quest",
       "author": "",
@@ -59,7 +59,7 @@
     },
     "dependencies": {
       "beatsaber-hook": {
-        "versionRange": "^10.0.0",
+        "versionRange": "^10.1.0",
         "qmod": "required"
       },
       "bs-cordl": {
@@ -67,15 +67,15 @@
         "qmod": "none"
       },
       "custom-types": {
-        "versionRange": "^1.1.0",
+        "versionRange": "^1.1.1",
         "qmod": "required"
       },
       "flamingo": {
-        "versionRange": "^1.3.3",
+        "versionRange": "^1.3.4",
         "qmod": "required"
       },
       "paper2_scotland2": {
-        "versionRange": "^4.8.1",
+        "versionRange": "^4.9.0",
         "qmod": "required"
       }
     },
@@ -85,7 +85,7 @@
         "qmod": "none"
       },
       "scotland2": {
-        "versionRange": "^0.1.10",
+        "versionRange": "^0.2.0",
         "qmod": "none"
       }
     },
@@ -94,8 +94,8 @@
   },
   "restoredDependencies": {
     "beatsaber-hook": {
-      "restoredVersion": "10.0.0",
-      "qpkgChecksum": "8044cb3c1bac4959443e696d618f9974a2e42aecc4f5d663ec4c275b2d69b532",
+      "restoredVersion": "10.1.0",
+      "qpkgChecksum": "cbd28dda50ad6eee2eb8efdb7e403e03cef36c911841bffbee158b88abb021e2",
       "restoredBinaries": [
         "build/libbeatsaber-hook.so"
       ],
@@ -111,16 +111,16 @@
       }
     },
     "custom-types": {
-      "restoredVersion": "1.1.0",
-      "qpkgChecksum": "8f71f446e09d9f32e8721564c63aabf7736508de3221bfdc776d6894c47f3614",
+      "restoredVersion": "1.1.1",
+      "qpkgChecksum": "ccb440d4f61957d907ddedf57457240f04768fbd6012eb235b2e8777502ce2e6",
       "restoredBinaries": [
         "build/libcustom-types.so"
       ],
       "restoredEnv": {}
     },
     "flamingo": {
-      "restoredVersion": "1.3.3",
-      "qpkgChecksum": "0e0e706fd3130af5930d04a264289c05ad3dde14d8a75d63de8b7d3e31f02eac",
+      "restoredVersion": "1.3.4",
+      "qpkgChecksum": "a80da814f2312fa9d92ee012adeaee0ef028dc6aba15abbe9553be5982d8b51b",
       "restoredBinaries": [
         "build/libflamingo.so"
       ],
@@ -139,22 +139,22 @@
       "restoredEnv": {}
     },
     "mod-scripts": {
-      "restoredVersion": "1.0.4",
-      "qpkgChecksum": "aa6df48f2cdef33e615d2b778851c39ed37165bf230cae860b1ccbee57d799f4",
+      "restoredVersion": "1.1.0",
+      "qpkgChecksum": "123c20b38ea0b91c6edd8d41add2dccd3a4c3ef9683acd6fabd19b53be6fb525",
       "restoredBinaries": [],
       "restoredEnv": {}
     },
     "paper2_scotland2": {
-      "restoredVersion": "4.8.1",
-      "qpkgChecksum": "da6439e3f0f09384cdcf95ee5329ad990ae8d0f96b0e661b093231a955b21f75",
+      "restoredVersion": "4.9.0",
+      "qpkgChecksum": "89c71c75d4c1a000807d7201a7cae8f9e850e5e2ee721398db1e25e035df02fc",
       "restoredBinaries": [
         "build/arm64-v8a/libpaper2_scotland2.so"
       ],
       "restoredEnv": {}
     },
     "scotland2": {
-      "restoredVersion": "0.1.10",
-      "qpkgChecksum": "3588cd163e5cf7c6dd00e2a09d314fe0fd91f1224c47c27d79a5a7ba636804dd",
+      "restoredVersion": "0.2.0",
+      "qpkgChecksum": "8beee8a6bda628d0aec930e28c8fbf5a826b2234338990c154d1e59beb53d1a9",
       "restoredBinaries": [
         "build/libsl2.so"
       ],
