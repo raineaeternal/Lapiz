@@ -72,6 +72,7 @@ mod il2cpp {
 
     use libil2cpp::{raw, thread};
 
+    /// Runs on each new Tokio thread, before its first task.
     pub fn attach() {
         // Unit tests have no IL2CPP to attach to.
         if cfg!(test) {
@@ -82,6 +83,7 @@ mod il2cpp {
         mem::forget(unsafe { thread::attach() });
     }
 
+    /// Runs on each Tokio thread as it stops.
     pub fn detach() {
         if cfg!(test) {
             return;

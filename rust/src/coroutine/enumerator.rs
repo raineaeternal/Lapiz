@@ -268,15 +268,18 @@ fn output_channel<T>() -> (Sender<T>, Receiver<T>) {
     (Sender(Arc::clone(&output)), Receiver(output))
 }
 
+/// What the [`Sender`] and [`Receiver`] share.
 struct Output<T> {
     value: Mutex<Option<T>>,
     /// Set after `value`, or when there will not be one.
     signal: Signal,
 }
 
+/// The coroutine's half. Dropping it without sending means there is no output.
 struct Sender<T>(Arc<Output<T>>);
 
 impl<T> Sender<T> {
+    /// Stores the output and wakes the receiver.
     fn send(self, value: T) {
         *self.0.value.lock().unwrap() = Some(value);
         // Dropping `self` sets the signal.
@@ -289,6 +292,7 @@ impl<T> Drop for Sender<T> {
     }
 }
 
+/// The half of whoever awaits the output.
 struct Receiver<T>(Arc<Output<T>>);
 
 impl<T> Receiver<T> {
@@ -311,6 +315,7 @@ impl<T> Future for Receiver<T> {
 pub struct State {
     /// `None` once it has finished.
     future: Option<Pin<Box<dyn Future<Output = ()> + Send>>>,
+    /// Whether to poll in the next `move_next`. Starts as true, for the first poll.
     woken: Arc<Woken>,
     /// What Unity is waiting for. `None` is the next frame.
     yielded: Option<Yielded>,
@@ -325,6 +330,8 @@ impl State {
         }
     }
 
+    /// Polls the future if it was woken, and gives what it now waits for.
+    ///
     /// What Unity should wait for next, where null is the next frame. `None` at
     /// the end.
     fn move_next(&mut self) -> Option<Gc<Il2CppObject>> {
@@ -398,12 +405,14 @@ thread_local! {
     static SLOT: RefCell<Slot> = const { RefCell::new(Slot::Outside) };
 }
 
+/// What the coroutine being polled on this thread has asked to yield.
 #[derive(Debug)]
 enum Slot {
     /// No C# coroutine is polling.
     Outside,
     /// One is, and has nothing to yield yet.
     Empty,
+    /// One is, and will yield this.
     Yielded(Yielded),
 }
 
@@ -414,6 +423,7 @@ fn with_slot<T>(slot: Slot, poll: impl FnOnce() -> T) -> (T, Slot) {
     (output, SLOT.replace(outer))
 }
 
+/// An instruction for Unity, and the signal that continues its future afterwards.
 #[derive(Debug)]
 struct Yielded {
     instruction: Option<SafePtr<Il2CppObject>>,
@@ -428,6 +438,8 @@ impl Yielded {
     }
 }
 
+/// A coroutine's waker. It only sets a flag, because Unity decides when to call
+/// `move_next`, which polls if the flag is set.
 struct Woken(AtomicBool);
 
 impl Wake for Woken {

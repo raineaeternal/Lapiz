@@ -48,6 +48,8 @@ impl From<Error> for CSharpCoroutine {
 impl Future for CSharpCoroutine {
     type Output = Result<()>;
 
+    /// The first poll yields the object to Unity. Later ones wait for the signal that
+    /// `State::move_next` sets when Unity continues the coroutine.
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.get_mut();
         let instruction = this.instruction.as_ref().map_err(Clone::clone)?;

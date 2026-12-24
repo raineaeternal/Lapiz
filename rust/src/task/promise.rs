@@ -201,11 +201,13 @@ impl<T> Promise<T>
 where
     T: Type + Argument + Returned,
 {
+    /// Makes the C# object that controls the task.
     fn new() -> Result<Self> {
         let source = TaskCompletionSource_1::New_0().map_err(Error::from)?;
         Ok(Self(Some(source.into())))
     }
 
+    /// The C# task that this completes, to give to C#.
     fn task(&self) -> Result<NonNullGc<Task_1<T>>> {
         let mut source = self.0.as_ref().expect("the promise is unused").as_weak();
         let task = source.get_Task().map_err(Error::from)?;
@@ -261,8 +263,11 @@ struct Driver {
 type BoxFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 impl Driver {
+    /// Waiting for a wake. Nobody is polling.
     const IDLE: u8 = 0;
+    /// A thread is polling.
     const POLLING: u8 = 1;
+    /// Woken, so whoever is polling must poll once more.
     const WOKEN: u8 = 2;
 
     /// Polls `future` for the first time.
@@ -271,6 +276,8 @@ impl Driver {
         Arc::new(Self { state, future: Mutex::new(Some(Box::pin(future))) }).wake();
     }
 
+    /// Polls the future, again if it was woken meanwhile, until it waits or ends.
+    ///
     /// Only for the caller that moved `state` away from `IDLE`.
     fn run(self: &Arc<Self>) {
         let waker = Waker::from(Arc::clone(self));
@@ -302,6 +309,8 @@ impl Wake for Driver {
         self.wake_by_ref();
     }
 
+    /// Polls right here if nobody else is. Otherwise the thread that is polling sees
+    /// `WOKEN` and polls again.
     fn wake_by_ref(self: &Arc<Self>) {
         if self.state.swap(Self::WOKEN, Ordering::AcqRel) == Self::IDLE {
             self.run();

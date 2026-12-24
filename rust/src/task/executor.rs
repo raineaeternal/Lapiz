@@ -166,6 +166,8 @@ unsafe_impl_reference_type!(in ::libil2cpp for MainThreadExecutor.object => Lapi
 });
 
 impl UnityExecutor {
+    /// Makes a task and queues it for its first poll. `async_task` calls the closure
+    /// again on each wake, which is how a waiting task gets back in the queue.
     fn start<F>(&self, future: F) -> FallibleTask<F::Output>
     where
         F: Future + Send + 'static,
@@ -181,13 +183,16 @@ impl UnityExecutor {
     fn into_raw(self) -> raw::LapizExecutor {
         // SAFETY, for all three: the shim passes the pointer from
         // `Arc::into_raw`, and calls `drop_queue` once, last.
+        // Once per frame: polls the tasks that are ready.
         unsafe extern "C" fn tick(queue: *const Queue) {
             player_loop::check();
             unsafe { &*queue }.run();
         }
+        // When the container is disposed: cancels the tasks.
         unsafe extern "C" fn close(queue: *const Queue) {
             unsafe { &*queue }.close();
         }
+        // When the GC collects the C# object: gives up its share of the queue.
         unsafe extern "C" fn drop_queue(queue: *const Queue) {
             drop(unsafe { Arc::from_raw(queue) });
         }
@@ -221,6 +226,8 @@ pub(super) fn run_woken(wake: impl FnOnce()) {
 pub struct Queue(Mutex<Option<Vec<Runnable>>>);
 
 impl Queue {
+    /// Queues a task to be polled. Runs inside `Waker::wake`, on any thread, so the
+    /// task itself does not continue here but in [`run`](Self::run).
     fn push(&self, runnable: Runnable) {
         let rejected = match &mut *self.0.lock().unwrap() {
             Some(ready) => {

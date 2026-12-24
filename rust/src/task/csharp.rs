@@ -170,9 +170,11 @@ impl Completion {
 fn signal_on_completion(task: NonNullGc<Task>, signal: Arc<Signal>) -> Result<()> {
     // SAFETY, for both: the shim passes the pointer from `Arc::into_raw`, and
     // calls `drop_signal` once, last.
+    // C# calls this when the task completes. It wakes the Rust task.
     unsafe extern "C" fn complete(signal: *const Signal) {
         unsafe { &*signal }.finish();
     }
+    // Frees C#'s share of the signal, once it no longer needs the callback.
     unsafe extern "C" fn drop_signal(signal: *const Signal) {
         drop(unsafe { Arc::from_raw(signal) });
     }

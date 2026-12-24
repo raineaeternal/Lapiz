@@ -79,7 +79,9 @@ pub(super) fn check() {
     }
 }
 
+/// Runs after each physics step.
 static FIXED_UPDATE: Step = Step::new();
+/// Runs once the frame is rendered.
 static END_OF_FRAME: Step = Step::new();
 
 /// The result of the last [`install`], if any.
@@ -107,6 +109,8 @@ impl Step {
         Self(Mutex::new(Vec::new()))
     }
 
+    /// Adds a signal to the list and waits for it. The next [`run`](Self::run)
+    /// finishes it.
     async fn wait(&self) {
         let signal = Arc::new(Signal::default());
         self.0.lock().unwrap().push(Arc::clone(&signal));
