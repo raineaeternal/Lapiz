@@ -1,7 +1,7 @@
 {
   "configVersion": "2.0.0",
   "id": "lapiz",
-  "version": "0.3.8",
+  "version": "0.4.1",
   "additionalData": {
     "description": "Zenject utilities for Beat Saber on Quest",
     "url": "https://github.com/raineaeternal/Lapiz"
@@ -55,7 +55,7 @@
   },
   "dependencies": {
     "beatsaber-hook": {
-      "versionRange": "^10.0.0",
+      "versionRange": "^10.1.0",
       "qmod": "required"
     },
     "bs-cordl": {
@@ -63,21 +63,21 @@
       "qmod": "none"
     },
     "custom-types": {
-      "versionRange": "^1.1.0",
+      "versionRange": "^1.1.1",
       "qmod": "required"
     },
     "paper2_scotland2": {
-      "versionRange": "^4.8.1",
+      "versionRange": "^4.9.0",
       "qmod": "required"
     },
     "flamingo": {
-      "versionRange": "^1.3.3",
+      "versionRange": "^1.3.4",
       "qmod": "required"
     }
   },
   "devDependencies": {
     "scotland2": {
-      "versionRange": "^0.1.10",
+      "versionRange": "^0.2.0",
       "qmod": "none"
     },
     "mod-scripts": {
