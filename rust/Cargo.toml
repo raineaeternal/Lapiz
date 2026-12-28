@@ -1,0 +1,49 @@
+[package]
+name = "lapiz_rs"
+version = "0.1.0"
+edition = "2024"
+description = "Rust bindings for Lapiz, the Zenject utility library for Beat Saber on Quest"
+license = "MIT"
+links = "lapiz"
+
+[dependencies]
+lapiz_rs_macros = { path = "macros", version = "0.1.0" }
+libil2cpp = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", branch = "master", package = "libil2cpp", features = ["il2cpp_v39"] }
+
+[lib]
+crate-type = ["lib"]
+
+[workspace]
+members = ["macros"]
+
+[features]
+default = ["link"]
+# Compile the C shim and link liblapiz.so (and its dependencies). Only takes
+# effect when building for Android.
+link = []
+
+[build-dependencies]
+bindgen = { version = "0.72", default-features = false, features = ["runtime"] }
+cc = "1.2"
+serde_json = "1"
+quest_build_helper = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", branch = "master", package = "quest_build_helper" }
+
+# Each example is a complete mod (a cdylib with scotland2 entry points), so
+# they only build for Android; on other targets each compiles to nothing.
+# Build them with: cargo ndk -t arm64-v8a build --release --examples
+[target.'cfg(target_os = "android")'.dev-dependencies]
+scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git" }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+paranoid-android = "0.2"
+
+[[example]]
+name = "zenjector"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "affinity"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "redecorate"
+crate-type = ["cdylib"]

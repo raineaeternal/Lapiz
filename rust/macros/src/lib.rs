@@ -1,0 +1,70 @@
+//! Proc macros for `lapiz_rs`. Use them through `lapiz_rs`: the generated
+//! code refers to `::lapiz_rs`.
+
+mod hook;
+
+use proc_macro::TokenStream;
+use quote::quote;
+use syn::{ItemFn, parse_macro_input};
+
+/// Declares an affinity hook (Lapiz's `MAKE_AFFINITY_HOOK`).
+///
+/// ```ignore
+/// #[affinity_hook("", "PauseController", "Pause", after = "other-mod")]
+/// #[inject(GameplayCoreSceneSetupData)]
+/// fn log_pause(this: &mut PauseController) {
+///     let setup = log_pause.injected();
+///     log_pause.original(this)
+/// }
+///
+/// log_pause.install(container)?;
+/// ```
+///
+/// Target: `"Namespace", "Class", "Method"` (`""` is the global namespace),
+/// or a path like `PauseController::Pause`, which is type-checked at compile
+/// time.
+///
+/// Options, all `&str` expressions except `final`:
+///
+/// * `before = ...`, `after = ...`: mod ids to order against. Repeatable.
+/// * `final`: run closest to the original method.
+/// * `mod_id = ...`, `version = ...`: default to the package name and version.
+///
+/// Write the C# signature, with `this` first for instance methods. The
+/// trailing `MethodInfo*` is handled by the macro.
+///
+/// The function becomes a static with:
+///
+/// * `original(args...)`: calls the next hook. Panics if not installed.
+/// * `injected()`: the `#[inject(T)]` object, null while not installed.
+/// * `install(container)`: finds and checks the target, then binds the hook.
+/// * `builder()`: like `install`, but returns the `HookBuilder`.
+/// * `unsafe builder_for(target)`: a `HookBuilder` for any target, unchecked.
+#[proc_macro_attribute]
+pub fn affinity_hook(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let args = parse_macro_input!(attr as hook::HookArgs);
+    let item = parse_macro_input!(item as ItemFn);
+    hook::expand(args, item)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Injects a `T` from the hook's container (Lapiz's
+/// `MAKE_AFFINITY_HOOK_INJECTED`). Goes before or after `#[affinity_hook]`.
+#[proc_macro_attribute]
+pub fn inject(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let attr = proc_macro2::TokenStream::from(attr);
+    let mut item = parse_macro_input!(item as ItemFn);
+    // Written before #[affinity_hook]: swap them so affinity_hook expands
+    // first and reads #[inject] as plain tokens.
+    let Some(position) = item.attrs.iter().position(hook::is_affinity_hook) else {
+        return syn::Error::new_spanned(
+            &item.sig.ident,
+            "`#[inject(...)]` only works on a function marked `#[affinity_hook(...)]`",
+        )
+        .into_compile_error()
+        .into();
+    };
+    let hook_attr = item.attrs.remove(position);
+    quote!(#hook_attr #[inject(#attr)] #item).into()
+}

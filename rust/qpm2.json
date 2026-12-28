@@ -1,0 +1,58 @@
+{
+  "$schema": "https://raw.githubusercontent.com/QuestPackageManager/QPM.Package/refs/heads/main/qpm.schema.json",
+  "configVersion": "2.0.0",
+  "id": "lapiz_rs",
+  "version": "0.1.0",
+  "additionalData": {
+    "description": "Rust bindings for Lapiz",
+    "author": "",
+    "license": ""
+  },
+  "workspace": {
+    "scripts": {
+      "build": [
+        "cargo ndk -t arm64-v8a -o ./build build --release"
+      ],
+      "check": [
+        "cargo ndk -t arm64-v8a clippy --all-targets --all-features -- -D warnings"
+      ],
+      "fix": [
+        "cargo ndk -t arm64-v8a fix --allow-dirty --allow-staged"
+      ]
+    },
+    "ndk": "^30.0.16248370",
+    "toolchainOut": "toolchain.json",
+    "cmake": false
+  },
+  "qmod": {
+    "template": "mod.template.json",
+    "searchDirs": [],
+    "includeFiles": [],
+    "id": "lapiz_rs"
+  },
+  "dependencies": {
+    "lapiz": {
+      "versionRange": "^0.4.0",
+      "qmod": "required"
+    },
+    "beatsaber-hook": {
+      "versionRange": "^10.0.0",
+      "qmod": "required"
+    },
+    "custom-types": {
+      "versionRange": "^1.1.0",
+      "qmod": "required"
+    },
+    "paper2_scotland2": {
+      "versionRange": "^4.8.1",
+      "qmod": "required"
+    },
+    "flamingo": {
+      "versionRange": "^1.3.3",
+      "qmod": "required"
+    }
+  },
+  "devDependencies": {},
+  "dependenciesDirectory": "extern",
+  "sharedDirectory": "shared"
+}

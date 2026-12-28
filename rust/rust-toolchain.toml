@@ -1,0 +1,4 @@
+[toolchain]
+# libil2cpp (quest-hook-rs) uses unstable features; match its pin.
+channel = "nightly-2026-08-13"
+targets = ["aarch64-linux-android"]
