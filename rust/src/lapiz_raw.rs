@@ -1,4 +1,4 @@
-//! Raw bindgen output for `cshim/lapiz_c.h`.
+//! Raw bindgen output for Lapiz's C API, `shared/capi/lapiz_c.h`.
 //!
 //! Everything here is `unsafe` and mirrors the C header one to one. Prefer the
 //! safe wrappers at the crate root.

@@ -3,6 +3,8 @@
 #include "custom-types/macros.hpp"
 #include "RedecoratorRegistration.hpp"
 
+namespace Lapiz::CApi { struct Access; }
+
 DECLARE_CLASS_CUSTOM(Lapiz::Objects, TemplateRedecoratorRegistration, RedecoratorRegistration) {
     DECLARE_INSTANCE_METHOD(System::Object*, Redecorate, System::Object* value);
     DECLARE_CTOR(ctor, StringW contract, System::Type* prefabType, System::Type* containerType, int priority, bool chain);
@@ -18,5 +20,6 @@ DECLARE_CLASS_CUSTOM(Lapiz::Objects, TemplateRedecoratorRegistration, Redecorato
         }
 
     private:
+        friend struct ::Lapiz::CApi::Access;
         std::function<System::Object*(System::Object*)> _redecorateCall;
 };

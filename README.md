@@ -66,6 +66,14 @@ zenjector->Install(Lapiz::Zenject::Location::Menu, [](::Zenject::DiContainer* co
 
 Do note that this is very much preliminary documentation, and that more in-depth docs will come as a part of the final release.
 
+### Rust
+
+Rust bindings live in [`rust/`](rust/README.md), built on a C API that `liblapiz.so` exports ([`shared/capi/lapiz_c.h`](shared/capi/lapiz_c.h)):
+
+```toml
+lapiz_rs = { git = "https://github.com/raineaeternal/lapiz" }
+```
+
 ## Contributing?
 
 Fork the repo, make your changes and Pull Request it!

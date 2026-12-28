@@ -9,6 +9,8 @@
 #include "Zenject/DiContainer.hpp"
 #include "Zenject/SceneDecoratorContext.hpp"
 
+namespace Lapiz::CApi { struct Access; }
+
 namespace Lapiz::Zenject {
     class ZenjectManager;
 
@@ -133,6 +135,7 @@ namespace Lapiz::Zenject {
             static void UseLapizSync() {};
         private:
             friend class ZenjectManager;
+            friend struct ::Lapiz::CApi::Access;
             explicit Zenjector(const modloader::ModInfo& modInfo);
 
             void Install(Il2CppClass* baseInstallerT, ZenjectorCallback installCallback);

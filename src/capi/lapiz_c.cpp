@@ -1,8 +1,6 @@
-// Implements lapiz_c.h on top of Lapiz's C++ API. build.rs compiles this file
-// with the NDK against the headers that `qpm2 restore` puts in extern/includes,
-// and links the result against liblapiz.so.
+// Implements capi/lapiz_c.h on top of Lapiz's C++ API.
 
-#include "lapiz_c.h"
+#include "capi/lapiz_c.h"
 
 #include <exception>
 #include <memory>
@@ -10,15 +8,15 @@
 #include <string_view>
 #include <utility>
 
-#include "lapiz/affinity/affinity.hpp"
-#include "lapiz/AttributeRegistration.hpp"
-#include "lapiz/objects/ObjectStateContainer.hpp"
-#include "lapiz/objects/RedecoratorRegistration.hpp"
-#include "lapiz/objects/TemplateRedecoratorRegistration.hpp"
-#include "lapiz/sabers/SaberModelRegistration.hpp"
-#include "lapiz/utilities/ZenjectExtensions.hpp"
-#include "lapiz/zenject/Location.hpp"
-#include "lapiz/zenject/Zenjector.hpp"
+#include "affinity/affinity.hpp"
+#include "AttributeRegistration.hpp"
+#include "objects/ObjectStateContainer.hpp"
+#include "objects/RedecoratorRegistration.hpp"
+#include "objects/TemplateRedecoratorRegistration.hpp"
+#include "sabers/SaberModelRegistration.hpp"
+#include "utilities/ZenjectExtensions.hpp"
+#include "zenject/Location.hpp"
+#include "zenject/Zenjector.hpp"
 
 #include "Zenject/ConcreteIdBinderGeneric_1.hpp"
 #include "Zenject/DiContainer.hpp"
@@ -26,48 +24,32 @@
 #include "Zenject/ScopeConcreteIdArgConditionCopyNonLazyBinder.hpp"
 #include "System/Type.hpp"
 
-namespace {
-
 using Lapiz::Zenject::Zenjector;
 using Lapiz::Zenject::ZenjectorCallback;
 using Lapiz::Objects::TemplateRedecoratorRegistration;
 
-// ---- access to private members ---------------------------------------------
-//
-// Zenjector's Il2CppClass* overloads of Install are private (the public API
-// reaches them through templates that need a compile-time C++ type), but
-// liblapiz.so exports them. An explicit template instantiation may name a
-// private member ([temp.spec.general]/6), which is how we take its address
-// without editing Lapiz's headers.
-
-template <typename Tag, typename Tag::type Member>
-struct Steal {
-    friend typename Tag::type get(Tag) { return Member; }
+// The C API reaches members that C++ callers get through templates.
+struct Lapiz::CApi::Access {
+    static void install(Zenjector* zenjector, Il2CppClass* base, ZenjectorCallback callback) {
+        zenjector->Install(base, std::move(callback));
+    }
+    static void install_installer(Zenjector* zenjector, Il2CppClass* installer, Lapiz::Zenject::Location location,
+                                  ArrayW<System::Object*> parameters) {
+        zenjector->Install(installer, location, parameters);
+    }
+    static void install_installer(Zenjector* zenjector, Il2CppClass* installer, Il2CppClass* base,
+                                  ArrayW<System::Object*> parameters) {
+        zenjector->Install(installer, base, parameters);
+    }
+    static void set_redecorate_call(TemplateRedecoratorRegistration* registration,
+                                    std::function<System::Object*(System::Object*)> call) {
+        registration->_redecorateCall = std::move(call);
+    }
 };
 
-struct InstallWithBase {
-    using type = void (Zenjector::*)(Il2CppClass*, ZenjectorCallback);
-    friend type get(InstallWithBase);
-};
-template struct Steal<InstallWithBase, &Zenjector::Install>;
+namespace {
 
-struct InstallInstallerWithBase {
-    using type = void (Zenjector::*)(Il2CppClass*, Il2CppClass*, ArrayW<System::Object*>);
-    friend type get(InstallInstallerWithBase);
-};
-template struct Steal<InstallInstallerWithBase, &Zenjector::Install>;
-
-struct InstallInstallerAtLocation {
-    using type = void (Zenjector::*)(Il2CppClass*, Lapiz::Zenject::Location, ArrayW<System::Object*>);
-    friend type get(InstallInstallerAtLocation);
-};
-template struct Steal<InstallInstallerAtLocation, &Zenjector::Install>;
-
-struct RedecorateCall {
-    using type = std::function<System::Object*(System::Object*)> TemplateRedecoratorRegistration::*;
-    friend type get(RedecorateCall);
-};
-template struct Steal<RedecorateCall, &TemplateRedecoratorRegistration::_redecorateCall>;
+using Lapiz::CApi::Access;
 
 // ---- errors -----------------------------------------------------------------
 
@@ -200,7 +182,7 @@ bool lapiz_zenjector_install_with(LapizZenjector* zenjector, Il2CppClass* base_i
     return guarded(false, [&] {
         auto fn = install_fn(callback);
         if (!require(zenjector, "zenjector") || !require(base_installer, "base_installer")) return false;
-        (reinterpret_cast<Zenjector*>(zenjector)->*get(InstallWithBase{}))(base_installer, std::move(fn));
+        Access::install(reinterpret_cast<Zenjector*>(zenjector), base_installer, std::move(fn));
         return true;
     });
 }
@@ -209,8 +191,8 @@ bool lapiz_zenjector_install_installer(LapizZenjector* zenjector, Il2CppClass* i
                                        Il2CppArray* parameters) {
     return guarded(false, [&] {
         if (!require(zenjector, "zenjector") || !require(installer, "installer")) return false;
-        (reinterpret_cast<Zenjector*>(zenjector)->*get(InstallInstallerAtLocation{}))(installer, location(loc),
-                                                                                       params(parameters));
+        Access::install_installer(reinterpret_cast<Zenjector*>(zenjector), installer, location(loc),
+                                  params(parameters));
         return true;
     });
 }
@@ -221,8 +203,8 @@ bool lapiz_zenjector_install_installer_with(LapizZenjector* zenjector, Il2CppCla
         if (!require(zenjector, "zenjector") || !require(installer, "installer") ||
             !require(base_installer, "base_installer"))
             return false;
-        (reinterpret_cast<Zenjector*>(zenjector)->*get(InstallInstallerWithBase{}))(installer, base_installer,
-                                                                                     params(parameters));
+        Access::install_installer(reinterpret_cast<Zenjector*>(zenjector), installer, base_installer,
+                                  params(parameters));
         return true;
     });
 }
@@ -320,10 +302,10 @@ LapizRedecoratorRegistration* lapiz_redecorator_registration_new(const char* con
         auto reg = TemplateRedecoratorRegistration::New_ctor(
             StringW(view(contract, contract_len)), as<System::Type>(prefab_type),
             as<System::Type>(container_type), static_cast<int>(priority), chain);
-        reg->*get(RedecorateCall{}) = [owned = std::move(owned)](System::Object* value) {
+        Access::set_redecorate_call(reg, [owned = std::move(owned)](System::Object* value) {
             return as<System::Object>(
                 owned->cb.invoke(owned->cb.user_data, reinterpret_cast<Il2CppObject*>(value)));
-        };
+        });
         return reinterpret_cast<LapizRedecoratorRegistration*>(reg);
     });
 }

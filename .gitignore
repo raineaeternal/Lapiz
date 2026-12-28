@@ -25,3 +25,7 @@ build/
 
 # Exceptions
 !CMakeLists.txt
+
+# Rust (rust/)
+rust/target/
+rust/Cargo.lock

@@ -2,19 +2,23 @@
 
 Rust bindings for [Lapiz](https://github.com/raineaeternal/lapiz), the Zenject utility library for Beat Saber on Quest. Laid out like [scotland2_rs](https://github.com/QuestPackageManager/scotland2_rs).
 
+```toml
+lapiz_rs = { git = "https://github.com/raineaeternal/lapiz" }
+```
+
 ## How it works
 
-Lapiz's API is C++: its exported functions take `std::function`, `std::string` and cordl types, which Rust cannot build. So this crate has three layers:
+Lapiz's API is C++: its exported functions take `std::function`, `std::string` and cordl types, which Rust cannot build. So there are three layers:
 
-1. **`cshim/`**: a C header (`lapiz_c.h`) and a C++ file (`lapiz_c.cpp`) that implements it against Lapiz's own headers. The shim wraps callbacks in `std::function` and catches C++ exceptions, so none cross into Rust.
+1. **Lapiz's C API**: [`shared/capi/lapiz_c.h`](../shared/capi/lapiz_c.h), implemented in [`src/capi/lapiz_c.cpp`](../src/capi/lapiz_c.cpp) and exported from `liblapiz.so`. It wraps callbacks in `std::function` and catches C++ exceptions, so none cross into Rust.
 2. **`lapiz_rs::lapiz_raw`**: bindgen output for `lapiz_c.h`.
 3. **The crate root**: typed wrappers (`Zenjector`, `Location`, `SaberModelRegistration`, `RedecoratorRegistration`, `ObjectStateContainer`, `extensions`, `affinity`) built on quest-hook-rs's [`libil2cpp`](https://github.com/QuestPackageManager/quest-hook-rs), which the crate re-exports as `lapiz_rs::libil2cpp`. Where Lapiz's C++ API takes a template parameter, the Rust API takes a `libil2cpp::Type`, and Lapiz's compile-time constraints (such as "is a `Zenject.IInstaller`") become runtime checks that return `Err`. The Zenject types Lapiz passes around (`zenject::DiContainer` and friends) are libil2cpp reference types, so you can call their C# methods through libil2cpp.
 
-`build.rs` runs `qpm2 restore` (through `quest_build_helper`), generates the bindings, and, when building for Android, compiles the shim with the flags from qpm's `toolchain.json` and links `liblapiz.so`, `libbeatsaber-hook.so`, `libcustom-types.so`, `libpaper2_scotland2.so` and `libflamingo.so`. On other targets it only generates bindings, so `cargo check`, `cargo doc` and the unit tests work on a desktop.
+`build.rs` generates the bindings from the header in this repo. When building for Android it also links `liblapiz.so`, which it gets from `qpm2 restore` of the Lapiz version in [`qpm2.json`](qpm2.json). On other targets it only generates bindings, so `cargo check`, `cargo doc` and the unit tests work on a desktop without qpm2.
 
 ## Requirements
 
-- `qpm2` on `PATH`, or set `QPM2_PATH`
+- `qpm2` on `PATH`, or set `QPM2_PATH` (Android only)
 - the Android NDK in `ANDROID_NDK_HOME` (`qpm2 ndk resolve` installs the pinned one)
 - [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk) and the `aarch64-linux-android` Rust target
 - nightly Rust: `rust-toolchain.toml` pins the same nightly as quest-hook-rs, whose `libil2cpp` uses unstable features
@@ -24,7 +28,17 @@ Lapiz's API is C++: its exported functions take `std::function`, `std::string` a
 cargo ndk -t arm64-v8a build --release   # or: qpm2 s build
 ```
 
-To reuse an existing restore instead of running `qpm2 restore`, set `LAPIZ_QPM_DIR` to the directory that holds its `toolchain.json` and `extern/`.
+### Working on Lapiz
+
+To link against a Lapiz you built yourself instead of the released one, set `LAPIZ_LIB_DIR` to the directory holding `liblapiz.so`. Relative paths are from `rust/`:
+
+```sh
+cmake --build build                       # in the repo root
+cd rust
+LAPIZ_LIB_DIR=../build cargo ndk -t arm64-v8a build --release --examples
+```
+
+Changing the C API means editing `shared/capi/lapiz_c.h`, `src/capi/lapiz_c.cpp` and the wrappers here together. Keep the header ABI-stable: add functions instead of changing existing ones.
 
 ## Usage
 
@@ -113,4 +127,4 @@ zenjector.install(Location::GAME_CORE, |container| {
 
 ## License
 
-MIT, like Lapiz. See [LICENSE](LICENSE).
+MIT, like the rest of Lapiz. See [LICENSE](../LICENSE).

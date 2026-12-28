@@ -17,6 +17,7 @@ on:
       - '!**.json'
       - 'qpm2.json'
       - 'qpm2.shared.json'
+      - 'rust/qpm2.json'
       - 'mod.template.json'
       - 'mod.tests.json'
       - '!**.txt'
@@ -91,3 +92,53 @@ jobs:
         draft: true
         fail_on_unmatched_files: true
         files: build/debug_liblapiz.so
+
+  rust:
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+    - uses: actions/checkout@v7
+      name: Checkout
+
+    - name: Setup QPM2
+      uses: Fernthedev/qpm-action@v2
+
+    - name: Resolve NDK
+      run: |
+        qpm2 ndk resolve -d
+        echo "ANDROID_NDK_HOME=$(cat ndkpath.txt)" >> "$GITHUB_ENV"
+
+    # Link against the liblapiz.so built above, so the C API matches this commit.
+    - name: Download liblapiz.so
+      uses: actions/download-artifact@v7
+      with:
+        name: liblapiz.so
+        path: build
+
+    - name: Install Rust
+      working-directory: rust
+      run: |
+        rustup toolchain install
+        cargo install cargo-ndk --locked
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: rust
+
+    - name: Test (host)
+      working-directory: rust
+      run: cargo test --workspace
+
+    - name: Clippy (Android)
+      working-directory: rust
+      env:
+        LAPIZ_LIB_DIR: ../build
+      run: cargo ndk -t arm64-v8a clippy --workspace --all-targets --all-features -- -D warnings
+
+    - name: Build examples (Android)
+      working-directory: rust
+      env:
+        LAPIZ_LIB_DIR: ../build
+        RUSTFLAGS: -C link-arg=-Wl,-z,defs
+      run: cargo ndk -t arm64-v8a build --release --examples

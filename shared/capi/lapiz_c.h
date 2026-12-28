@@ -1,10 +1,9 @@
 /*
- * C ABI over Lapiz (liblapiz.so).
+ * Lapiz's C API, for languages that can't call its C++ API (std::function,
+ * std::string, cordl types). Implemented in src/capi/lapiz_c.cpp and exported
+ * from liblapiz.so. The Rust bindings in rust/ are generated from this file.
  *
- * Lapiz exposes a C++ API whose signatures use std::function, std::string and
- * cordl types, none of which can be built from Rust. This header declares a
- * small C surface that lapiz_c.cpp implements on top of those C++ entry points.
- * build.rs feeds this header to bindgen to produce `lapiz_rs::lapiz_raw`.
+ * Treat it as a stable ABI: add functions rather than changing existing ones.
  *
  * Conventions:
  *  - Every il2cpp / Unity / Zenject object is an opaque pointer.
@@ -20,6 +19,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "../_config.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -106,57 +107,57 @@ typedef struct LapizRedecorateCallback {
 
 /* Message for the last failed call on this thread, or NULL. Valid until the
  * next lapiz_* call on this thread. */
-const char* lapiz_last_error(void);
+LAPIZ_EXPORT const char* lapiz_last_error(void);
 
 /* ---- Lapiz::Attributes (exported directly by liblapiz.so) --------------- */
 
 /* Registers every pending Lapiz attribute registration. */
-void AutoRegister(void);
+LAPIZ_EXPORT void AutoRegister(void);
 
 /* ---- Lapiz::Zenject::Zenjector ------------------------------------------ */
 
 /* Returns the zenjector for a mod, creating it on first use. Strings are
  * copied. Never returns NULL on success. */
-LapizZenjector* lapiz_zenjector_get(const char* mod_id, size_t mod_id_len,
+LAPIZ_EXPORT LapizZenjector* lapiz_zenjector_get(const char* mod_id, size_t mod_id_len,
                                     const char* version, size_t version_len,
                                     uint64_t version_long);
 
 /* Runs `callback` with the container of every installer at `location`. */
-bool lapiz_zenjector_install(LapizZenjector* zenjector, LapizLocation location,
+LAPIZ_EXPORT bool lapiz_zenjector_install(LapizZenjector* zenjector, LapizLocation location,
                              LapizInstallCallback callback);
 
 /* Runs `callback` with the container whenever `base_installer` installs. */
-bool lapiz_zenjector_install_with(LapizZenjector* zenjector, Il2CppClass* base_installer,
+LAPIZ_EXPORT bool lapiz_zenjector_install_with(LapizZenjector* zenjector, Il2CppClass* base_installer,
                                   LapizInstallCallback callback);
 
 /* Installs the custom installer type `installer` at `location`. `parameters`
  * (an object[] or NULL) replaces Zenject constructor injection. */
-bool lapiz_zenjector_install_installer(LapizZenjector* zenjector, Il2CppClass* installer,
+LAPIZ_EXPORT bool lapiz_zenjector_install_installer(LapizZenjector* zenjector, Il2CppClass* installer,
                                        LapizLocation location, Il2CppArray* parameters);
 
 /* Installs the custom installer type `installer` alongside `base_installer`. */
-bool lapiz_zenjector_install_installer_with(LapizZenjector* zenjector, Il2CppClass* installer,
+LAPIZ_EXPORT bool lapiz_zenjector_install_installer_with(LapizZenjector* zenjector, Il2CppClass* installer,
                                             Il2CppClass* base_installer, Il2CppArray* parameters);
 
 /* Finds the first instance of `type` in the decorator context named
  * `contract` and passes it to `callback`. */
-bool lapiz_zenjector_mutate(LapizZenjector* zenjector, Il2CppClass* type,
+LAPIZ_EXPORT bool lapiz_zenjector_mutate(LapizZenjector* zenjector, Il2CppClass* type,
                             const char* contract, size_t contract_len,
                             LapizMutateCallback callback);
 
 /* Finds the first instance of `type` in the decorator context named
  * `contract` and binds it into the active container. */
-bool lapiz_zenjector_expose(LapizZenjector* zenjector, Il2CppClass* type,
+LAPIZ_EXPORT bool lapiz_zenjector_expose(LapizZenjector* zenjector, Il2CppClass* type,
                             const char* contract, size_t contract_len);
 
 /* ---- Lapiz::Zenject::ZenjectExtensions ---------------------------------- */
 
 /* `on_instantiated.invoke` may be NULL. */
-LapizScopeConcreteIdArgConditionCopyNonLazyBinder*
+LAPIZ_EXPORT LapizScopeConcreteIdArgConditionCopyNonLazyBinder*
 lapiz_from_new_component_as_view_controller(LapizFromBinder* binder,
                                             LapizInstantiatedCallback on_instantiated);
 
-LapizNameTransformScopeConcreteIdArgConditionCopyNonLazyBinder*
+LAPIZ_EXPORT LapizNameTransformScopeConcreteIdArgConditionCopyNonLazyBinder*
 lapiz_from_new_component_on_new_game_object(LapizFromBinder* binder,
                                             LapizGameObjectCreationParameters* game_object_info);
 
@@ -164,23 +165,23 @@ lapiz_from_new_component_on_new_game_object(LapizFromBinder* binder,
 
 /* Snapshots the active state, pose, scale and parent of `main_parent` and its
  * children. Free the result with lapiz_object_state_container_free. */
-LapizObjectStateContainer* lapiz_object_state_container_new(LapizTransform* main_parent);
-bool lapiz_object_state_container_revert(LapizObjectStateContainer* container);
-void lapiz_object_state_container_free(LapizObjectStateContainer* container);
+LAPIZ_EXPORT LapizObjectStateContainer* lapiz_object_state_container_new(LapizTransform* main_parent);
+LAPIZ_EXPORT bool lapiz_object_state_container_revert(LapizObjectStateContainer* container);
+LAPIZ_EXPORT void lapiz_object_state_container_free(LapizObjectStateContainer* container);
 
 /* ---- Lapiz::Objects redecoration ---------------------------------------- */
 
 /* Creates a TemplateRedecoratorRegistration that rewrites the prefab stored in
  * field `contract` of `container_type` (a System.Type) before Zenject
  * instantiates it. Bind the result with lapiz_redecorator_registration_bind. */
-LapizRedecoratorRegistration* lapiz_redecorator_registration_new(
+LAPIZ_EXPORT LapizRedecoratorRegistration* lapiz_redecorator_registration_new(
     const char* contract, size_t contract_len,
     Il2CppReflectionType* prefab_type, Il2CppReflectionType* container_type,
     int32_t priority, bool chain, LapizRedecorateCallback callback);
 
 /* Binds `registration` into the first ancestor of `container`, as
  * Lapiz::Objects::Registration::RegisterRedecorator does. */
-bool lapiz_redecorator_registration_bind(LapizRedecoratorRegistration* registration,
+LAPIZ_EXPORT bool lapiz_redecorator_registration_bind(LapizRedecoratorRegistration* registration,
                                          LapizDiContainer* container);
 
 /* ---- Lapiz::Sabers::SaberModelRegistration ------------------------------ */
@@ -189,19 +190,19 @@ bool lapiz_redecorator_registration_bind(LapizRedecoratorRegistration* registrat
  * to bind into the player container with
  * lapiz_saber_model_registration_bind. Pass NULL as `right_*` to use the left
  * value for both hands. */
-LapizSaberModelRegistrationWrapper* lapiz_saber_model_registration_from_type(
+LAPIZ_EXPORT LapizSaberModelRegistrationWrapper* lapiz_saber_model_registration_from_type(
     const Il2CppClass* left_type, const Il2CppClass* right_type, int32_t priority);
 
-LapizSaberModelRegistrationWrapper* lapiz_saber_model_registration_from_prefab(
+LAPIZ_EXPORT LapizSaberModelRegistrationWrapper* lapiz_saber_model_registration_from_prefab(
     LapizSaberModelController* left_prefab, LapizSaberModelController* right_prefab,
     int32_t priority);
 
 /* Set `right.invoke` to NULL to use `left` for both hands. */
-LapizSaberModelRegistrationWrapper* lapiz_saber_model_registration_from_factory(
+LAPIZ_EXPORT LapizSaberModelRegistrationWrapper* lapiz_saber_model_registration_from_factory(
     LapizSaberModelFactory left, LapizSaberModelFactory right, int32_t priority);
 
 /* Binds `registration` into `container` so Lapiz's SaberModelProvider sees it. */
-bool lapiz_saber_model_registration_bind(LapizSaberModelRegistrationWrapper* registration,
+LAPIZ_EXPORT bool lapiz_saber_model_registration_bind(LapizSaberModelRegistrationWrapper* registration,
                                          LapizDiContainer* container);
 
 /* ---- Lapiz::Affinity ---------------------------------------------------- */
@@ -244,19 +245,19 @@ typedef struct LapizAffinityHook {
  *
  * Note: if flamingo later refuses the hook (inside HookHandle::Initialize),
  * Lapiz aborts the game; that failure cannot be reported here. */
-LapizHookHandle* lapiz_affinity_hook_install(const LapizAffinityHook* hook, LapizDiContainer* container);
+LAPIZ_EXPORT LapizHookHandle* lapiz_affinity_hook_install(const LapizAffinityHook* hook, LapizDiContainer* container);
 
-bool lapiz_hook_handle_is_installed(const LapizHookHandle* handle);
+LAPIZ_EXPORT bool lapiz_hook_handle_is_installed(const LapizHookHandle* handle);
 
 /* Uninstalls the hook early. Returns false if it was not installed or flamingo
  * failed to remove it. */
-bool lapiz_hook_handle_uninstall(LapizHookHandle* handle);
+LAPIZ_EXPORT bool lapiz_hook_handle_uninstall(LapizHookHandle* handle);
 
 /* A GC-safe slot for an injected object. Never freed. */
-LapizInjectedSlot* lapiz_injected_slot_new(void);
+LAPIZ_EXPORT LapizInjectedSlot* lapiz_injected_slot_new(void);
 
 /* The injected object, or NULL while the hook is not installed. */
-Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot);
+LAPIZ_EXPORT Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot);
 
 #ifdef __cplusplus
 }

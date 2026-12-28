@@ -33,6 +33,22 @@ Practical implications:
 - Any code in *any* mod loaded alongside `lapiz` (e.g. `test-lapiz`) can call `Zenjector::Get()->Install(...)` safely from anywhere — a `TEST()` run during `late_load()`, a hook body, whatever — without needing its own `load()` export or manual `AutoRegister()`/`initialize()` calls first. Order relative to the real Lapiz mod's own `load()` doesn't matter.
 - Don't add `i2c::functions::initialize()` + `custom_types::Register::AutoRegister()` to a secondary mod target's own `load()` "just in case" — it's redundant. `AutoRegister()` drains a single process-wide pending-registration list; every loaded mod's `.so` already added its custom types to that list at `dlopen` time (before any mod's `load()` runs), so whichever mod calls `AutoRegister()` first picks up everyone's types.
 
+## C API and Rust bindings
+
+`shared/capi/lapiz_c.h` is a C API over Lapiz, implemented in `src/capi/lapiz_c.cpp` and exported from `liblapiz.so`. The Rust crate in `rust/` (`lapiz_rs`, plus the `macros/` proc-macro crate) is generated from that header and links `liblapiz.so`; it compiles no C++ itself.
+
+- Treat the header as a stable ABI: add functions rather than changing existing ones. Mark each one `LAPIZ_EXPORT`, since Lapiz builds with `-fvisibility=hidden`.
+- C API code that needs private C++ members goes through `Lapiz::CApi::Access`, which those classes befriend.
+- C API calls catch C++ exceptions and report them through `lapiz_last_error()`. `src/test/capi_test.cpp` covers the error and callback-ownership paths.
+- Rust needs the nightly in `rust/rust-toolchain.toml`. Host `cargo test --workspace` needs no qpm2. For Android, `LAPIZ_LIB_DIR=../build` links the `liblapiz.so` you just built; otherwise `build.rs` restores the Lapiz version in `rust/qpm2.json`, so bump that with the root version when the C API changes.
+
+```sh
+cd rust
+cargo test --workspace
+LAPIZ_LIB_DIR=../build cargo ndk -t arm64-v8a clippy --workspace --all-targets --all-features -- -D warnings
+LAPIZ_LIB_DIR=../build cargo ndk -t arm64-v8a build --release --examples
+```
+
 ## Known WIP gaps (branch `feat/affinity`)
 
 The affinity-hook system (`shared/affinity/`) is new and under-exercised — several latent bugs have only surfaced once code actually instantiated the relevant templates or ran the relevant methods for the first time (e.g. `AffinityHookBuilder::install()`, `HookHandle::Initialize`/`Dispose`). If you touch this area and hit a compile error in code you didn't write, check whether it's simply the first real caller of that path before assuming it's something you broke.

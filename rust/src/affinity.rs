@@ -348,6 +348,8 @@ pub mod __private {
     }
 
     thread_local! {
+        // Already const; the lint misfires on Android's thread_local expansion.
+        #[allow(clippy::missing_const_for_thread_local)]
         static CURRENT_METHOD: Cell<*const MethodInfo> = const { Cell::new(std::ptr::null()) };
     }
 

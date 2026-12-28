@@ -6,7 +6,7 @@
   "additionalData": {
     "description": "Rust bindings for Lapiz",
     "author": "",
-    "license": ""
+    "license": "MIT"
   },
   "workspace": {
     "scripts": {
@@ -14,10 +14,7 @@
         "cargo ndk -t arm64-v8a -o ./build build --release"
       ],
       "check": [
-        "cargo ndk -t arm64-v8a clippy --all-targets --all-features -- -D warnings"
-      ],
-      "fix": [
-        "cargo ndk -t arm64-v8a fix --allow-dirty --allow-staged"
+        "cargo ndk -t arm64-v8a clippy --workspace --all-targets --all-features -- -D warnings"
       ]
     },
     "ndk": "^30.0.16248370",
@@ -32,23 +29,7 @@
   },
   "dependencies": {
     "lapiz": {
-      "versionRange": "^0.4.0",
-      "qmod": "required"
-    },
-    "beatsaber-hook": {
-      "versionRange": "^10.0.0",
-      "qmod": "required"
-    },
-    "custom-types": {
-      "versionRange": "^1.1.0",
-      "qmod": "required"
-    },
-    "paper2_scotland2": {
-      "versionRange": "^4.8.1",
-      "qmod": "required"
-    },
-    "flamingo": {
-      "versionRange": "^1.3.3",
+      "versionRange": "^0.5.0",
       "qmod": "required"
     }
   },

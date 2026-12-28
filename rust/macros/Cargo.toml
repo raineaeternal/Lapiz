@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Procedural macros for lapiz_rs"
 license = "MIT"
+repository = "https://github.com/raineaeternal/lapiz"
 
 [lib]
 proc-macro = true
