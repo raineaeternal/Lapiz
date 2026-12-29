@@ -60,31 +60,32 @@ impl<T> Future for Receiver<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::output_channel;
-    use crate::{
-        coroutine::state::{State, tests::wait},
-        task::UnityExecutor,
+    use std::{
+        future::Future,
+        pin::pin,
+        task::{Context, Poll, Waker},
     };
 
+    use super::output_channel;
+    use crate::coroutine::state::{State, tests::wait};
+
     #[test]
-    fn an_executor_task_waits_for_a_coroutine() {
-        let executor = UnityExecutor::for_test();
+    fn the_receiver_gets_the_output() {
         let (sender, receiver) = output_channel();
-        let handle = executor.spawn(receiver);
+        let mut receiver = pin!(receiver);
+        let mut cx = Context::from_waker(Waker::noop());
         let mut state = State::new(async move {
             wait().await.unwrap();
             sender.send(42);
         });
         assert!(state.move_next().is_some());
-        executor.run_frame();
-        assert!(!handle.is_finished());
+        assert!(receiver.as_mut().poll(&mut cx).is_pending());
         assert!(state.move_next().is_none());
-        assert_eq!(executor.run_until(handle), Ok(Ok(42)));
+        assert_eq!(receiver.poll(&mut cx), Poll::Ready(Ok(42)));
     }
 
     #[test]
     fn a_stopped_coroutine_is_an_error() {
-        let executor = UnityExecutor::for_test();
         let (sender, receiver) = output_channel();
         let mut state = State::new(async move {
             wait().await.unwrap();
@@ -92,7 +93,7 @@ mod tests {
         });
         assert!(state.move_next().is_some());
         drop(state);
-        assert!(executor.run_until(receiver).is_err());
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(matches!(pin!(receiver).poll(&mut cx), Poll::Ready(Err(_))));
     }
-
 }

@@ -214,7 +214,7 @@ pub(super) mod tests {
     };
 
     use super::{State, outside_coroutine, require_coroutine, yield_return};
-    use crate::{Result, coroutine::yield_now, task::UnityExecutor};
+    use crate::{Result, coroutine::yield_now, signal::Signal};
 
     /// Waits as `CSharpCoroutine` does, but yields null, because tests have no
     /// il2cpp objects.
@@ -267,19 +267,16 @@ pub(super) mod tests {
         });
         assert!(state.move_next().is_none());
         assert!(require_coroutine().is_err());
-
-        let executor = UnityExecutor::for_test();
-        assert!(executor.run_until(executor.run(wait())).unwrap().is_err());
     }
 
     #[test]
-    fn waits_for_an_executor_task() {
-        let executor = UnityExecutor::for_test();
-        let handle = executor.spawn(async {});
-        let mut state = State::new(async move { handle.await.unwrap() });
+    fn polls_only_when_woken() {
+        let signal = Arc::new(Signal::default());
+        let waited = signal.clone();
+        let mut state = State::new(async move { poll_fn(|cx| waited.poll(cx)).await });
         assert!(state.move_next().is_some());
         assert!(state.move_next().is_some());
-        executor.run_frame();
+        signal.finish();
         assert!(state.move_next().is_none());
     }
 

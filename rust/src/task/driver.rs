@@ -100,20 +100,20 @@ mod tests {
     };
 
     use super::Driver;
-    use crate::{coroutine::yield_now, task::UnityExecutor};
+    use crate::{coroutine::yield_now, signal::Signal};
 
     #[test]
     fn starts_at_once_and_continues_where_it_is_woken() {
-        let executor = UnityExecutor::for_test();
+        let signal = Arc::new(Signal::default());
         let steps = Arc::new(AtomicUsize::new(0));
-        let (counter, handle) = (steps.clone(), executor.spawn(async {}));
+        let (counter, waited) = (steps.clone(), signal.clone());
         Driver::start(async move {
             counter.store(1, Ordering::Relaxed);
-            handle.await.unwrap();
+            poll_fn(|cx| waited.poll(cx)).await;
             counter.store(2, Ordering::Relaxed);
         });
         assert_eq!(steps.load(Ordering::Relaxed), 1);
-        executor.run_frame();
+        signal.finish();
         assert_eq!(steps.load(Ordering::Relaxed), 2, "must run inside the wake");
     }
 

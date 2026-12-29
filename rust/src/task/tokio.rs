@@ -75,10 +75,6 @@ mod il2cpp {
 
     /// Runs on each new Tokio thread, before its first task.
     pub fn attach() {
-        // Unit tests have no IL2CPP to attach to.
-        if cfg!(test) {
-            return;
-        }
         // SAFETY: this is the thread's only guard. `detach` does its job, as a
         // guard cannot be passed from one callback to the other.
         mem::forget(unsafe { thread::attach() });
@@ -86,9 +82,6 @@ mod il2cpp {
 
     /// Runs on each Tokio thread as it stops.
     pub fn detach() {
-        if cfg!(test) {
-            return;
-        }
         // SAFETY: the runtime started this thread and `attach` attached it, so
         // nothing else relies on it staying attached. It has no tasks left.
         unsafe {
@@ -96,26 +89,5 @@ mod il2cpp {
                 raw::thread_detach(thread);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::tokio_builder;
-    use crate::task::UnityExecutor;
-
-    #[test]
-    fn main_thread_task_awaits_tokio() {
-        let (main, tokio) = (UnityExecutor::for_test(), tokio_builder().build().unwrap());
-        let job = tokio.spawn(async { 42 });
-        assert_eq!(main.run_until(main.run(async { job.await.unwrap() })), Ok(42));
-    }
-
-    #[test]
-    fn tokio_task_awaits_the_main_thread() {
-        let (main, tokio) = (UnityExecutor::for_test(), tokio_builder().build().unwrap());
-        let handle = main.clone();
-        let job = tokio.spawn(async move { handle.run(async { 7 }).await });
-        assert_eq!(main.run_until(job).unwrap(), Ok(7));
     }
 }

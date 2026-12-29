@@ -16,6 +16,4 @@ mod bindings {
 
 pub use bindings::*;
 
-#[cfg(all(test, feature = "async"))]
-pub(crate) mod fake;
 pub(crate) mod safe;
