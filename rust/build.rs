@@ -90,7 +90,7 @@ fn generate_bindings(header: &Path, out: &Path, is_android: bool) -> Result<(), 
             .raw_line("pub use ::bs_cordl::System::Threading::Tasks::Task as LapizTask;")
             .raw_line("pub use ::bs_cordl::System::Collections::IEnumerator as LapizIEnumerator;")
             .raw_line(
-                "pub use crate::{coroutine::enumerator::State as LapizEnumeratorState, \
+                "pub use crate::{coroutine::state::State as LapizEnumeratorState, \
                  signal::Signal as LapizTaskSignal};",
             );
     }

@@ -9,7 +9,7 @@ use std::{
 
 use libil2cpp::{Il2CppObject, NonNullGc, SafePtr};
 
-use super::{Yieldable, enumerator};
+use super::{Yieldable, state::yield_return};
 use crate::{Error, Result, signal::Signal};
 
 /// A [`Future`] over something a C# coroutine can wait for. Made by
@@ -56,7 +56,7 @@ impl Future for CSharpCoroutine {
         if let Some(signal) = &this.signal {
             return signal.poll(cx).map(Ok);
         }
-        let signal = enumerator::yield_return(Some(instruction.clone()))?;
+        let signal = yield_return(Some(instruction.clone()))?;
         this.signal.insert(signal).poll(cx).map(Ok)
     }
 }

@@ -67,14 +67,18 @@ use bs_cordl::UnityEngine::{WaitForEndOfFrame, WaitForFixedUpdate, WaitForSecond
 use crate::Result;
 
 mod csharp;
-pub(crate) mod enumerator;
-pub(crate) mod ext;
+mod ext;
+mod ienumerator;
+mod output;
+mod start;
+pub(crate) mod state;
 
 pub use csharp::CSharpCoroutine;
-pub use enumerator::{CoroutineOutput, IntoIEnumerator, StartCoroutine};
 pub use ext::{CoroutineExt, Yieldable};
+pub use ienumerator::{CoroutineOutput, IntoIEnumerator};
+pub use start::StartCoroutine;
 
-use enumerator::require_coroutine;
+use state::require_coroutine;
 
 /// Waits for the next frame: C#'s `yield return null`.
 ///

@@ -1,6 +1,7 @@
 //! Proc macros for `lapiz_rs`. Use them through `lapiz_rs`: the generated
 //! code refers to `::lapiz_rs`.
 
+mod args;
 mod hook;
 
 use proc_macro::TokenStream;
@@ -66,7 +67,7 @@ use syn::{ItemFn, parse_macro_input};
 /// * `unsafe builder_for(target)`: a `HookBuilder` for any target, unchecked.
 #[proc_macro_attribute]
 pub fn affinity_hook(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let args = parse_macro_input!(attr as hook::HookArgs);
+    let args = parse_macro_input!(attr as args::HookArgs);
     let item = parse_macro_input!(item as ItemFn);
     hook::expand(args, item)
         .unwrap_or_else(syn::Error::into_compile_error)

@@ -50,19 +50,20 @@
 //! hold an object across an `.await`, use [`SafePtr`](libil2cpp::SafePtr),
 //! which does and is never null.
 
-pub(crate) mod csharp;
-pub(crate) mod executor;
+mod csharp;
+mod driver;
+mod executor;
 mod ext;
+mod into_task;
 mod player_loop;
-mod promise;
 #[cfg(feature = "tokio")]
 mod tokio;
 
 pub use csharp::{CSharpTask, CSharpTaskResult, sleep};
 pub use executor::{JoinHandle, MainThreadScopedExecutor, UnityExecutor, UnityMainThreadExecutor};
 pub use ext::TaskExt;
+pub use into_task::{IntoIl2CppTask, TaskOutput};
 pub use player_loop::{wait_for_end_of_frame, wait_for_fixed_update};
-pub use promise::{IntoIl2CppTask, TaskOutput};
 
 #[cfg(feature = "tokio")]
 pub use tokio::{TokioBuilderExt, tokio_builder};
