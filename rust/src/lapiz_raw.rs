@@ -60,7 +60,6 @@ pub(crate) mod safe {
         LapizRunnable, LapizTask, LapizTaskContinuation, LapizTaskQueue, lapiz_enumerator_new,
         lapiz_frame_wait, lapiz_main_thread_scoped_executor, lapiz_task_on_completed,
         lapiz_task_queue_free, lapiz_task_queue_push, lapiz_unity_main_thread_executor,
-        lapiz_unity_main_thread_executor_class,
     };
     use libil2cpp::{Gc, NonNullGc};
 
@@ -394,13 +393,6 @@ pub(crate) mod safe {
     pub fn unity_main_thread_executor() -> Result<NonNull<LapizTaskQueue>> {
         // SAFETY: has no arguments, and any thread may call it.
         check_ptr(unsafe { lapiz_unity_main_thread_executor() })
-    }
-
-    /// The class of `UnityMainThreadExecutor`.
-    #[cfg(feature = "async")]
-    pub fn unity_main_thread_executor_class() -> Result<&'static Il2CppClass> {
-        // SAFETY: returns null or a process-wide class that is never freed.
-        unsafe { lapiz_unity_main_thread_executor_class().as_ref() }.ok_or_else(Error::last)
     }
 
     /// A new handle to the queue of `mod_id`'s executor in exactly this container, which

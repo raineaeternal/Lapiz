@@ -131,12 +131,6 @@ namespace {
         return global_queue();
     }
 
-    void UnityMainThreadExecutor::Bind(::Zenject::DiContainer* container) {
-        if (container->HasBinding<UnityMainThreadExecutor*>()) return;
-        // Lazy, as it is not NonLazy and has no interfaces.
-        container->Bind<UnityMainThreadExecutor*>()->AsCached();
-    }
-
     void MainThreadScopedExecutor::Tick() {
         // The work may dispose the container, which must not free the queue under it.
         auto current = queue;

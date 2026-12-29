@@ -109,17 +109,6 @@ UnityMainThreadExecutor::get()?.spawn(async {
 });
 ```
 
-You can also inject it into an affinity hook. Zenject only makes the object once something does:
-
-```rust
-#[affinity_hook(PauseController::Pause)]
-#[inject(UnityMainThreadExecutor)]
-fn pause(this: &mut PauseController) {
-    pause.injected().executor().spawn(async { /* ... */ });
-    pause.original(this)
-}
-```
-
 Its tasks also survive a soft restart. For work that must end with a container, such as a level's, `MainThreadScopedExecutor` gives your mod its own executor there. Zenject ticks it, and cancels its unfinished tasks when it disposes the container:
 
 ```rust
@@ -239,7 +228,7 @@ Each file in `examples/` is a complete mod that uses scotland2_rs for `setup` an
 | [`zenjector`](examples/zenjector.rs) | Install callbacks at a `Location` and next to a game installer, `expose` and `mutate` on the gameplay HUD, and calling C# methods on the container |
 | [`affinity`](examples/affinity.rs) | Two hooks on `PauseController.Pause` that exist only during a level: one with `#[inject(T)]`, one targeted by path and marked `final` |
 | [`redecorate`](examples/redecorate.rs) | Lapiz's `BasicNoteRegistration` in Rust: shrink every normal note's prefab, passing a `Vector3` to C# |
-| [`async_tasks`](examples/async_tasks.rs) | `async fn`s that switch between the main thread and Tokio at each `.await`, and awaiting one of the game's own `Task<bool>`s from a hook that injects the executor. Also waits for the end of a frame, with and without a coroutine. Needs `--features tokio` |
+| [`async_tasks`](examples/async_tasks.rs) | `async fn`s that switch between the main thread and Tokio at each `.await`, and awaiting one of the game's own `Task<bool>`s from a hook. Also waits for the end of a frame, with and without a coroutine. Needs `--features tokio` |
 | [`coroutines`](examples/coroutines.rs) | Unity coroutines as `async fn`s, started on one of the game's views: waiting for the end of a frame, a physics step, game time, an `AsyncOperation` and another coroutine. One waits for file I/O on Tokio. Also turns futures into an `IEnumerator` and a `Task`. Needs `--features tokio` |
 
 ```sh

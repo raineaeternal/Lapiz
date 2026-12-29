@@ -131,13 +131,15 @@ async fn watch_frame_rate(main: UnityExecutor) -> Result {
 
 /// Runs when the menu shows the details of a level the player owns.
 #[affinity_hook(StandardLevelDetailViewController::ShowOwnedContent, mod_id = &MOD_INFO.id)]
-#[inject(UnityMainThreadExecutor)]
 fn show_level(this: &mut StandardLevelDetailViewController) {
     show_level.original(this);
 
     // `this` is only borrowed for the call, so root it for the task.
     let view = SafePtr::new(this);
-    let main = show_level.injected().executor();
+    let main = match UnityMainThreadExecutor::get() {
+        Ok(main) => main,
+        Err(e) => return error!("finding the executor failed: {e}"),
+    };
     main.spawn(log_errors(log_level(view.clone())));
     main.spawn(log_errors(log_render_time(view)));
 }

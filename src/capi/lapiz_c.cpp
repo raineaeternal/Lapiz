@@ -526,12 +526,6 @@ LapizTaskQueue* lapiz_unity_main_thread_executor(void) {
     return guarded<LapizTaskQueue*>(nullptr, [] { return new LapizTaskQueue{UnityMainThreadExecutor::Queue()}; });
 }
 
-const Il2CppClass* lapiz_unity_main_thread_executor_class(void) {
-    return guarded<const Il2CppClass*>(nullptr, [] {
-        return i2c::class_of<UnityMainThreadExecutor*>();
-    });
-}
-
 LapizTaskQueue* lapiz_main_thread_scoped_executor(LapizDiContainer* container, const char* mod_id,
                                                   size_t mod_id_len) {
     return guarded<LapizTaskQueue*>(nullptr, [&]() -> LapizTaskQueue* {

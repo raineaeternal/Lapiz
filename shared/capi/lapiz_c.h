@@ -306,10 +306,6 @@ LAPIZ_EXPORT Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot
  * restart. Call from any thread. */
 LAPIZ_EXPORT LapizTaskQueue* lapiz_unity_main_thread_executor(void);
 
-/* The class to inject for it. Lapiz binds it in the App container, where Zenject only
- * makes an object once something injects it. NULL on error. */
-LAPIZ_EXPORT const Il2CppClass* lapiz_unity_main_thread_executor_class(void);
-
 /* The mod's own executor in `container`, Lapiz.Utilities.MainThreadScopedExecutor.
  * Zenject ticks it, and it drops its work when that container is disposed. Each
  * container and mod has its own, bound on first use with `mod_id` as its Zenject id, so

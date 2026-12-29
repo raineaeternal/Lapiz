@@ -13,7 +13,6 @@ use std::{
 };
 
 use async_task::{FallibleTask, Runnable};
-use libil2cpp::{Il2CppObject, unsafe_impl_reference_type};
 
 use crate::{
     Error, ModInfo, Result,
@@ -27,25 +26,8 @@ use crate::{
 /// Its tasks belong to no Zenject container, so they also survive a soft restart: use it
 /// to finish saving, for example. A task that uses the objects of a container should end
 /// with it, so run that on a [`MainThreadScopedExecutor`].
-///
-/// This is the il2cpp class. Use [`get`](Self::get), or inject it into an affinity hook:
-///
-/// ```no_run
-/// use lapiz_rs::{affinity_hook, bs_cordl::GlobalNamespace::PauseController, task::UnityMainThreadExecutor};
-///
-/// #[affinity_hook(PauseController::Pause)]
-/// #[inject(UnityMainThreadExecutor)]
-/// fn pause(this: &mut PauseController) {
-///     pause.injected().executor().spawn(async { /* ... */ });
-///     pause.original(this)
-/// }
-/// # fn main() {}
-/// ```
-#[repr(C)]
 #[derive(Debug)]
-pub struct UnityMainThreadExecutor {
-    object: Il2CppObject,
-}
+pub enum UnityMainThreadExecutor {}
 
 impl UnityMainThreadExecutor {
     /// The executor, from any thread. Tasks that you start before the game has its App
@@ -54,14 +36,6 @@ impl UnityMainThreadExecutor {
     /// Fails if Lapiz could not add its step to the player loop.
     pub fn get() -> Result<UnityExecutor> {
         raw::safe::unity_main_thread_executor().map(UnityExecutor::new)
-    }
-
-    /// The same, from an injected object.
-    ///
-    /// # Panics
-    /// If [`get`](Self::get) fails.
-    pub fn executor(&self) -> UnityExecutor {
-        Self::get().expect("the player loop has no step for the main-thread executor")
     }
 }
 
@@ -149,10 +123,6 @@ impl<T> Drop for JoinHandle<T> {
         }
     }
 }
-
-unsafe_impl_reference_type!(in ::libil2cpp for UnityMainThreadExecutor.object => Lapiz.Utilities.UnityMainThreadExecutor {
-    raw::safe::unity_main_thread_executor_class().unwrap_or_else(|e| panic!("Lapiz.Utilities.UnityMainThreadExecutor: {e}"))
-});
 
 impl UnityExecutor {
     fn new(queue: NonNull<raw::LapizTaskQueue>) -> Self {

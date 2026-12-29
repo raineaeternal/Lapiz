@@ -16,16 +16,14 @@ namespace Zenject {
 
 // The global executor, like C#'s UniTask: a step in Unity's player loop runs its queue
 // once per frame, until the game exits. It belongs to no container, so its work also
-// survives a soft restart. The queue is static, and an object only exists once somebody
-// injects this class.
+// survives a soft restart. There are no objects of it: it is an il2cpp class so that
+// profilers can name the step.
 DECLARE_CLASS_CODEGEN(Lapiz::Utilities, UnityMainThreadExecutor, System::Object) {
     DECLARE_DEFAULT_CTOR();
 
     public:
         // Any thread may call this. Throws if Lapiz could not add to the player loop.
         static std::shared_ptr<TaskQueue> Queue();
-        // Makes the class injectable from the App container. Does not create an object.
-        static void Bind(::Zenject::DiContainer* container);
 };
 
 // A mod's own executor in one container. Zenject ticks it, and drops its work when the
