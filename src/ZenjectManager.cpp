@@ -40,11 +40,14 @@ namespace Lapiz::Zenject {
         std::set<UnityEngine::MonoBehaviour*> injectableList;
         bool isDecorator = i2c::is_convertible_from(&i2c::class_of<::Zenject::SceneDecoratorContext*>()->byval_arg, &mainContext->klass->byval_arg, false);
 
-        // Mods install in no fixed order, and any of them may need the executor.
+        // Again for each context, in case another mod replaced the player loop.
+        Utilities::PlayerLoop::Install();
+
+        // Mods install in no fixed order, and any of them may inject the executor.
         auto appInstallers = InstallerForLocation(Location::App);
         for (auto& binding : *installerBindings.get()) {
             if (std::find(appInstallers.begin(), appInstallers.end(), binding->InstallerType) != appInstallers.end())
-                Utilities::MainThreadExecutor::InstallShared(binding->Context->Container);
+                Utilities::UnityMainThreadExecutor::Bind(binding->Context->Container);
         }
 
         for (auto zenjector : _zenjectors) {

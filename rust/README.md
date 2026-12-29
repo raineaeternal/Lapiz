@@ -93,39 +93,38 @@ zenjector.install(Location::PLAYER, |container| {
 
 ## Async
 
-`task::UnityExecutor` runs futures on the Unity main thread. Lapiz has one in the App container, which all mods share, so there is nothing to install. When its container is disposed, an executor's unfinished tasks are cancelled.
+Lapiz has two executors that run futures on the Unity main thread. Both give you a `UnityExecutor`, a handle that any thread may use and clone.
+
+`UnityMainThreadExecutor` is global, like C#'s UniTask. Unity's player loop runs it for all mods until the game exits, so there is nothing to install:
 
 ```rust
 use std::time::Duration;
-use lapiz_rs::{Location, task::{self, UnityExecutor}};
+use lapiz_rs::task::{self, UnityMainThreadExecutor};
 
-zenjector.install(Location::APP, |container| {
-    let main = UnityExecutor::resolve(container).expect("no main-thread executor");
-    main.spawn(async {
-        task::sleep(Duration::from_secs(2)).await?;
-        // Still on the main thread, two seconds later.
-        // With Tokio, prefer its timers (see below).
-        Ok::<_, lapiz_rs::Error>(())
-    });
-})?;
+UnityMainThreadExecutor::get()?.spawn(async {
+    task::sleep(Duration::from_secs(2)).await?;
+    // Still on the main thread, two seconds later.
+    // With Tokio, prefer its timers (see below).
+    Ok::<_, lapiz_rs::Error>(())
+});
 ```
 
-Clone the handle, call `UnityExecutor::resolve(container)` in any container, or inject it into an affinity hook:
+You can also inject it into an affinity hook. Zenject only makes the object once something does:
 
 ```rust
 #[affinity_hook(PauseController::Pause)]
-#[inject(MainThreadExecutor)]
+#[inject(UnityMainThreadExecutor)]
 fn pause(this: &mut PauseController) {
     pause.injected().executor().spawn(async { /* ... */ });
     pause.original(this)
 }
 ```
 
-For work that must end with a scene, `UnityExecutor::scoped(container, &mod_info)` gives your mod its own executor in that container:
+Its tasks also survive a soft restart. For work that must end with a container, such as a level's, `MainThreadScopedExecutor` gives your mod its own executor there. Zenject ticks it, and cancels its unfinished tasks when it disposes the container:
 
 ```rust
 zenjector.install(Location::GAME_CORE, move |container| {
-    let level = UnityExecutor::scoped(container, &mod_info()).expect("no scoped executor");
+    let level = MainThreadScopedExecutor::get(container, &mod_info()).expect("no scoped executor");
     level.spawn(async { /* cancelled when the level ends */ });
 })?;
 ```
@@ -217,8 +216,8 @@ These futures work on any runtime. An executor task can await another runtime's 
 ```rust
 let tokio = task::tokio_builder().worker_threads(2).build()?;
 
-zenjector.install(Location::APP, move |container| {
-    let main = UnityExecutor::resolve(container).expect("no main-thread executor");
+zenjector.install(Location::APP, move |_| {
+    let main = UnityMainThreadExecutor::get().expect("no main-thread executor");
     tokio.spawn(async move {
         let bytes = download().await;
         main.run(async move { show(bytes) }).await

@@ -39,8 +39,9 @@
 using Lapiz::Zenject::Zenjector;
 using Lapiz::Zenject::ZenjectorCallback;
 using Lapiz::Objects::TemplateRedecoratorRegistration;
-using Lapiz::Utilities::MainThreadExecutor;
+using Lapiz::Utilities::MainThreadScopedExecutor;
 using Lapiz::Utilities::Runnable;
+using Lapiz::Utilities::UnityMainThreadExecutor;
 namespace PlayerLoop = Lapiz::Utilities::PlayerLoop;
 
 struct LapizTaskQueue {
@@ -521,32 +522,22 @@ Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot) {
 
 // ---- async ------------------------------------------------------------------
 
-LapizMainThreadExecutor* lapiz_executor_shared(LapizDiContainer* container) {
-    return guarded<LapizMainThreadExecutor*>(nullptr, [&]() -> LapizMainThreadExecutor* {
-        if (!require(container, "container")) return nullptr;
-        return as<LapizMainThreadExecutor>(MainThreadExecutor::Shared(as<::Zenject::DiContainer>(container)));
-    });
+LapizTaskQueue* lapiz_unity_main_thread_executor(void) {
+    return guarded<LapizTaskQueue*>(nullptr, [] { return new LapizTaskQueue{UnityMainThreadExecutor::Queue()}; });
 }
 
-LapizMainThreadExecutor* lapiz_executor_scoped(LapizDiContainer* container, const char* mod_id,
-                                               size_t mod_id_len) {
-    return guarded<LapizMainThreadExecutor*>(nullptr, [&]() -> LapizMainThreadExecutor* {
-        if (!require(container, "container")) return nullptr;
-        return as<LapizMainThreadExecutor>(
-            MainThreadExecutor::Scoped(as<::Zenject::DiContainer>(container), view(mod_id, mod_id_len)));
-    });
-}
-
-const Il2CppClass* lapiz_executor_class(void) {
+const Il2CppClass* lapiz_unity_main_thread_executor_class(void) {
     return guarded<const Il2CppClass*>(nullptr, [] {
-        return i2c::class_of<MainThreadExecutor*>();
+        return i2c::class_of<UnityMainThreadExecutor*>();
     });
 }
 
-LapizTaskQueue* lapiz_executor_queue(const LapizMainThreadExecutor* executor) {
+LapizTaskQueue* lapiz_main_thread_scoped_executor(LapizDiContainer* container, const char* mod_id,
+                                                  size_t mod_id_len) {
     return guarded<LapizTaskQueue*>(nullptr, [&]() -> LapizTaskQueue* {
-        if (!require(executor, "executor")) return nullptr;
-        return new LapizTaskQueue{as<MainThreadExecutor const>(executor)->queue};
+        if (!require(container, "container")) return nullptr;
+        auto* executor = MainThreadScopedExecutor::Get(as<::Zenject::DiContainer>(container), view(mod_id, mod_id_len));
+        return new LapizTaskQueue{executor->queue};
     });
 }
 

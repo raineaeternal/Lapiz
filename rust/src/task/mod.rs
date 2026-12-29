@@ -1,9 +1,9 @@
 //! Async Rust on the Unity main thread, and C# `Task`s as Rust futures.
 //!
-//! * [`UnityExecutor`] runs futures on the main thread. A Zenject
-//!   container polls it every frame, and cancels its tasks when disposed. Lapiz has
-//!   one that all mods share: resolve it from a container, or inject a
-//!   [`MainThreadExecutor`] into an affinity hook.
+//! * [`UnityMainThreadExecutor`] runs futures on the main thread, until the game exits.
+//!   It is global: Lapiz has one for all mods.
+//! * [`MainThreadScopedExecutor`] does too, but belongs to your mod and a Zenject
+//!   container, and cancels its tasks when that is disposed.
 //! * [`TaskExt::as_task`] turns a C# `Task` or `ValueTask`, with or without a
 //!   result, into a future: `task.as_task().await?`. C# wakes it when the task completes, so it works
 //!   on any runtime.
@@ -20,18 +20,14 @@
 //!
 //! ```no_run
 //! use std::time::Duration;
-//! use lapiz_rs::{Location, ModInfo, Zenjector, task::{self, UnityExecutor}};
+//! use lapiz_rs::task::{self, UnityMainThreadExecutor};
 //!
-//! let mod_info = ModInfo::new("my-mod".into(), "0.1.0".into(), 0);
-//! Zenjector::get(&mod_info)?.install(Location::APP, |container| {
-//!     let main = UnityExecutor::resolve(container).expect("no main-thread executor");
-//!     main.spawn(async {
-//!         task::sleep(Duration::from_secs(2)).await?;
-//!         // Still on the main thread, two seconds later. With Tokio, prefer
-//!         // its timers: see `task::sleep`.
-//!         Ok::<_, lapiz_rs::Error>(())
-//!     });
-//! })?;
+//! UnityMainThreadExecutor::get()?.spawn(async {
+//!     task::sleep(Duration::from_secs(2)).await?;
+//!     // Still on the main thread, two seconds later. With Tokio, prefer
+//!     // its timers: see `task::sleep`.
+//!     Ok::<_, lapiz_rs::Error>(())
+//! });
 //! # Ok::<_, lapiz_rs::Error>(())
 //! ```
 //!
@@ -63,7 +59,7 @@ mod promise;
 mod tokio;
 
 pub use csharp::{CSharpTask, CSharpTaskResult, sleep};
-pub use executor::{JoinHandle, MainThreadExecutor, UnityExecutor};
+pub use executor::{JoinHandle, MainThreadScopedExecutor, UnityExecutor, UnityMainThreadExecutor};
 pub use ext::TaskExt;
 pub use player_loop::{wait_for_end_of_frame, wait_for_fixed_update};
 pub use promise::{IntoIl2CppTask, TaskOutput};

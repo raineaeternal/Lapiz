@@ -11,6 +11,7 @@
 #include "UnityEngine/LowLevel/PlayerLoopSystem.hpp"
 #include "UnityEngine/PlayerLoop/FixedUpdate.hpp"
 #include "UnityEngine/PlayerLoop/PostLateUpdate.hpp"
+#include "UnityEngine/PlayerLoop/Update.hpp"
 #include "Zenject/ConcreteIdBinderGeneric_1.hpp"
 #include "Zenject/DiContainer.hpp"
 #include "Zenject/FromBinderNonGeneric.hpp"
@@ -20,7 +21,8 @@
 
 #include "utilities/logging.hpp"
 
-DEFINE_TYPE(Lapiz::Utilities, MainThreadExecutor);
+DEFINE_TYPE(Lapiz::Utilities, UnityMainThreadExecutor);
+DEFINE_TYPE(Lapiz::Utilities, MainThreadScopedExecutor);
 
 namespace Lapiz::Utilities {
 namespace {
@@ -32,10 +34,10 @@ namespace {
     }
 
     // Inserts a call to `step` after `anchor`, a direct child of one of the phases in
-    // `loop`, unless Lapiz has one there already.
-    void insert_after(PlayerLoopSystem& loop, Il2CppClass const* anchor, void (*step)()) {
+    // `loop`. False if Lapiz has one there already.
+    bool insert_after(PlayerLoopSystem& loop, Il2CppClass const* anchor, void (*step)()) {
         // Profilers show the type. It is also how Lapiz finds its own steps.
-        auto* own_type = i2c::class_of<MainThreadExecutor*>();
+        auto* own_type = i2c::class_of<UnityMainThreadExecutor*>();
         for (auto& phase : loop.subSystemList) {
             auto systems = phase.subSystemList;
             if (!systems) continue;
@@ -43,7 +45,7 @@ namespace {
                 if (!is_step(systems[i], anchor)) continue;
                 // Another mod may have put something in between.
                 for (auto& system : systems) {
-                    if (is_step(system, own_type)) return;
+                    if (is_step(system, own_type)) return false;
                 }
                 std::function<void()> call = step;
                 // Unity calls the last two if they are not null, and the default
@@ -60,7 +62,7 @@ namespace {
                 longer[i + 1] = added;
                 std::copy(systems.begin() + i + 1, systems.end(), longer.begin() + i + 2);
                 phase.subSystemList = longer;
-                return;
+                return true;
             }
         }
         throw std::runtime_error(std::string("the player loop has no ") + anchor->name);
@@ -70,7 +72,7 @@ namespace {
     FrameStep& fixed_update = *new FrameStep();
     FrameStep& end_of_frame = *new FrameStep();
 
-    // Executor ticks since the last end of a frame. Normally one per executor.
+    // Scoped executors' ticks since the last end of a frame. Normally one for each.
     // Only the main thread uses it.
     int ticks = 0;
 
@@ -81,6 +83,16 @@ namespace {
     // Why the steps are not in the player loop, or empty if they are.
     std::mutex error_lock;
     std::string install_error = "the game has no App container yet, so there are no frames to wait for";
+    bool install_failed = false;
+
+    // Never destroyed, like the steps. It exists before them, so that mods can push work
+    // while they load. That waits for the first frame.
+    std::shared_ptr<TaskQueue> const& global_queue() {
+        static auto& queue = *new std::shared_ptr<TaskQueue>(std::make_shared<TaskQueue>());
+        return queue;
+    }
+
+    void run_update() { global_queue()->Run(); }
 
     void run_fixed_update() { fixed_update.Run(); }
 
@@ -95,13 +107,17 @@ namespace {
         // A copy, so nothing changes until SetPlayerLoop.
         auto loop = UnityEngine::LowLevel::PlayerLoop::GetCurrentPlayerLoop();
         if (!loop.subSystemList) throw std::runtime_error("the player loop is empty");
-        insert_after(loop, i2c::class_of<Phases::FixedUpdate_ScriptRunDelayedFixedFrameRate>(), run_fixed_update);
-        insert_after(loop, i2c::class_of<Phases::PostLateUpdate_PlayerSendFrameComplete>(), run_end_of_frame);
-        UnityEngine::LowLevel::PlayerLoop::SetPlayerLoop(loop);
+        bool changed = insert_after(loop, i2c::class_of<Phases::FixedUpdate_ScriptRunDelayedFixedFrameRate>(), run_fixed_update);
+        changed |= insert_after(loop, i2c::class_of<Phases::Update_ScriptRunBehaviourUpdate>(), run_update);
+        changed |= insert_after(loop, i2c::class_of<Phases::PostLateUpdate_PlayerSendFrameComplete>(), run_end_of_frame);
+        if (changed) UnityEngine::LowLevel::PlayerLoop::SetPlayerLoop(loop);
     }
 
-    // If this fails, the waits give the error. The executor works without the steps.
-    void install_player_loop() {
+}
+
+    // If this fails, the global executor and the waits give the error. The scoped
+    // executors work without the steps.
+    void PlayerLoop::Install() {
         std::string error;
         try {
             insert_steps();
@@ -112,63 +128,57 @@ namespace {
         }
         if (!error.empty()) ERROR("Adding steps to the player loop failed: {}", error);
         std::lock_guard guard(error_lock);
+        install_failed = !error.empty();
         install_error = std::move(error);
     }
-}
+
+    void PlayerLoop::RequireInstalled() {
+        std::lock_guard guard(error_lock);
+        if (!install_error.empty()) throw std::runtime_error(install_error);
+    }
+
+    FrameStep& PlayerLoop::FixedUpdate() { return fixed_update; }
+    FrameStep& PlayerLoop::EndOfFrame() { return end_of_frame; }
+
+    std::shared_ptr<TaskQueue> UnityMainThreadExecutor::Queue() {
+        std::lock_guard guard(error_lock);
+        if (install_failed) throw std::runtime_error(install_error);
+        return global_queue();
+    }
+
+    void UnityMainThreadExecutor::Bind(::Zenject::DiContainer* container) {
+        if (container->HasBinding<UnityMainThreadExecutor*>()) return;
+        // Lazy, as it is not NonLazy and has no interfaces.
+        container->Bind<UnityMainThreadExecutor*>()->AsCached();
+    }
 
     // The player loop belongs to the whole game, so another mod can replace it with a
     // copy that lacks Lapiz's steps. Then nothing resets `ticks`.
-    void MainThreadExecutor::Tick() {
+    void MainThreadScopedExecutor::Tick() {
         if (++ticks > max_ticks) {
             ticks = 0;
-            install_player_loop();
+            PlayerLoop::Install();
         }
         // The work may dispose the container, which must not free the queue under it.
         auto current = queue;
         current->Run();
     }
 
-    void MainThreadExecutor::Dispose() { queue->Close(); }
+    void MainThreadScopedExecutor::Dispose() { queue->Close(); }
 
-    MainThreadExecutor* MainThreadExecutor::Make() {
-        auto* executor = MainThreadExecutor::New_ctor();
-        executor->queue = std::make_shared<TaskQueue>();
-        return executor;
-    }
-
-    void MainThreadExecutor::InstallShared(::Zenject::DiContainer* container) {
-        if (container->HasBinding<MainThreadExecutor*>()) return;
-        container->BindInterfacesAndSelfTo<MainThreadExecutor*>()->FromInstance(Make())->AsCached()->NonLazy();
-        install_player_loop();
-    }
-
-    MainThreadExecutor* MainThreadExecutor::Shared(::Zenject::DiContainer* container) {
-        if (!container->HasBinding<MainThreadExecutor*>())
-            throw std::runtime_error("no MainThreadExecutor: the container is not the App container or a child of it");
-        return container->Resolve<MainThreadExecutor*>();
-    }
-
-    MainThreadExecutor* MainThreadExecutor::Scoped(::Zenject::DiContainer* container, std::string_view mod_id) {
+    MainThreadScopedExecutor* MainThreadScopedExecutor::Get(::Zenject::DiContainer* container, std::string_view mod_id) {
         if (mod_id.empty()) throw std::invalid_argument("mod_id is empty");
-        auto* type = reinterpret_cast<System::Type*>(i2c::get_system_type(i2c::class_of<MainThreadExecutor*>()));
+        auto* type = reinterpret_cast<System::Type*>(i2c::get_system_type(i2c::class_of<MainThreadScopedExecutor*>()));
         auto* id = reinterpret_cast<System::Object*>(static_cast<System::String*>(StringW(mod_id)));
         // Local, because a parent's lives longer than this container.
         if (container->HasBindingId(type, id, ::Zenject::InjectSources::Local))
-            return container->ResolveId<MainThreadExecutor*>(id);
+            return container->ResolveId<MainThreadScopedExecutor*>(id);
 
-        auto* executor = Make();
-        // Only the class gets the id. Zenject finds what to tick and dispose without one,
-        // and injecting the class without one still gives the shared executor.
+        auto* executor = MainThreadScopedExecutor::New_ctor();
+        executor->queue = std::make_shared<TaskQueue>();
+        // Only the class gets the id. Zenject finds what to tick and dispose without one.
         container->BindInstance(executor)->WithId(id)->AsCached();
-        container->BindInterfacesTo<MainThreadExecutor*>()->FromInstance(executor)->AsCached()->NonLazy();
+        container->BindInterfacesTo<MainThreadScopedExecutor*>()->FromInstance(executor)->AsCached()->NonLazy();
         return executor;
-    }
-
-    FrameStep& PlayerLoop::FixedUpdate() { return fixed_update; }
-    FrameStep& PlayerLoop::EndOfFrame() { return end_of_frame; }
-
-    void PlayerLoop::RequireInstalled() {
-        std::lock_guard guard(error_lock);
-        if (!install_error.empty()) throw std::runtime_error(install_error);
     }
 }

@@ -56,11 +56,11 @@ pub(crate) mod safe {
     };
     #[cfg(feature = "async")]
     use super::{
-        LapizEnumerator, LapizFrameMoment, LapizIEnumerator, LapizMainThreadExecutor,
+        LapizEnumerator, LapizFrameMoment, LapizIEnumerator,
         LapizRunnable, LapizTask, LapizTaskContinuation, LapizTaskQueue, lapiz_enumerator_new,
-        lapiz_executor_class, lapiz_executor_queue, lapiz_executor_scoped, lapiz_executor_shared,
-        lapiz_frame_wait, lapiz_task_on_completed, lapiz_task_queue_free,
-        lapiz_task_queue_push,
+        lapiz_frame_wait, lapiz_main_thread_scoped_executor, lapiz_task_on_completed,
+        lapiz_task_queue_free, lapiz_task_queue_push, lapiz_unity_main_thread_executor,
+        lapiz_unity_main_thread_executor_class,
     };
     use libil2cpp::{Gc, NonNullGc};
 
@@ -389,40 +389,32 @@ pub(crate) mod safe {
         Gc::new(unsafe { lapiz_injected_slot_get(slot.as_ptr()) })
     }
 
-    /// The executor that all mods share.
+    /// A new handle to the global executor's queue. Free it with [`task_queue_free`].
     #[cfg(feature = "async")]
-    pub fn executor_shared(
-        container: NonNullGc<LapizDiContainer>,
-    ) -> Result<NonNullGc<LapizMainThreadExecutor>> {
-        // SAFETY: `container` is non-null.
-        check_ptr(unsafe { lapiz_executor_shared(raw_ptr(container)) })
+    pub fn unity_main_thread_executor() -> Result<NonNull<LapizTaskQueue>> {
+        // SAFETY: has no arguments, and any thread may call it.
+        check_ptr(unsafe { lapiz_unity_main_thread_executor() })
     }
 
-    /// The executor of `mod_id` in exactly this container. Binds it on first use.
+    /// The class of `UnityMainThreadExecutor`.
     #[cfg(feature = "async")]
-    pub fn executor_scoped(
+    pub fn unity_main_thread_executor_class() -> Result<&'static Il2CppClass> {
+        // SAFETY: returns null or a process-wide class that is never freed.
+        unsafe { lapiz_unity_main_thread_executor_class().as_ref() }.ok_or_else(Error::last)
+    }
+
+    /// A new handle to the queue of `mod_id`'s executor in exactly this container, which
+    /// this binds on first use. Free it with [`task_queue_free`].
+    #[cfg(feature = "async")]
+    pub fn main_thread_scoped_executor(
         container: NonNullGc<LapizDiContainer>,
         mod_id: &str,
-    ) -> Result<NonNullGc<LapizMainThreadExecutor>> {
+    ) -> Result<NonNull<LapizTaskQueue>> {
         let (mod_id, mod_id_len) = str_ptr(mod_id);
         // SAFETY: `container` is non-null, and Lapiz copies the string.
-        check_ptr(unsafe { lapiz_executor_scoped(raw_ptr(container), mod_id, mod_id_len) })
-    }
-
-    /// The class of MainThreadExecutor.
-    #[cfg(feature = "async")]
-    pub fn executor_class() -> Result<&'static Il2CppClass> {
-        // SAFETY: returns null or a process-wide class that is never freed.
-        unsafe { lapiz_executor_class().as_ref() }.ok_or_else(Error::last)
-    }
-
-    /// A new handle to the executor's queue. Free it with [`task_queue_free`].
-    #[cfg(feature = "async")]
-    pub fn executor_queue(
-        executor: NonNullGc<LapizMainThreadExecutor>,
-    ) -> Result<NonNull<LapizTaskQueue>> {
-        // SAFETY: `executor` is non-null and still alive.
-        check_ptr(unsafe { lapiz_executor_queue(raw_ptr(executor)) })
+        check_ptr(unsafe {
+            lapiz_main_thread_scoped_executor(raw_ptr(container), mod_id, mod_id_len)
+        })
     }
 
     /// Queues `runnable` for the next frame, on any thread.
@@ -432,7 +424,7 @@ pub(crate) mod safe {
         unsafe { lapiz_task_queue_push(queue.as_ptr(), runnable) }
     }
 
-    /// Frees a handle from [`executor_queue`].
+    /// Frees a handle to a queue.
     #[cfg(feature = "async")]
     pub fn task_queue_free(queue: NonNull<LapizTaskQueue>) {
         // SAFETY: the caller gives up its live handle.

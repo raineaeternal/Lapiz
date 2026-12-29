@@ -84,15 +84,14 @@ fn generate_bindings(header: &Path, out: &Path, is_android: bool) -> Result<(), 
     if cfg!(feature = "async") {
         builder = builder
             .blocklist_type(
-                "LapizTask|LapizMainThreadExecutor|LapizTaskSignal\
+                "LapizTask|LapizTaskSignal\
                  |LapizIEnumerator|LapizEnumeratorState",
             )
             .raw_line("pub use ::bs_cordl::System::Threading::Tasks::Task as LapizTask;")
             .raw_line("pub use ::bs_cordl::System::Collections::IEnumerator as LapizIEnumerator;")
             .raw_line(
                 "pub use crate::{coroutine::enumerator::State as LapizEnumeratorState, \
-                 signal::Signal as LapizTaskSignal, \
-                 task::executor::MainThreadExecutor as LapizMainThreadExecutor};",
+                 signal::Signal as LapizTaskSignal};",
             );
     }
 

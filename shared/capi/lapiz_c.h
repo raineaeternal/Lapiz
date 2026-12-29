@@ -53,7 +53,6 @@ typedef struct LapizHookHandle LapizHookHandle;                           /* Lap
 typedef struct LapizInjectedSlot LapizInjectedSlot;                       /* native safe_ptr<Il2CppObject*> */
 typedef struct LapizTask LapizTask;                                       /* System.Threading.Tasks.Task */
 typedef struct LapizIEnumerator LapizIEnumerator;                         /* System.Collections.IEnumerator */
-typedef struct LapizMainThreadExecutor LapizMainThreadExecutor;           /* Lapiz.Utilities.MainThreadExecutor */
 typedef struct LapizTaskQueue LapizTaskQueue;                             /* native, owned by the caller */
 
 /* ---- Lapiz::Zenject::Location (bit flags) ------------------------------- */
@@ -295,29 +294,30 @@ LAPIZ_EXPORT Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot
 
 /* ---- async -------------------------------------------------------------- */
 
-/* A MainThreadExecutor is an il2cpp object that Zenject ticks, and that runs what
- * mods push to its queue. Lapiz binds one into the App container, which all mods
- * share. Mods never see each other's work, so they can be built with different
- * languages and versions. */
+/* Lapiz has two executors, which run what mods push to their queues on the main
+ * thread. Mods never see each other's work, so they can be built with different
+ * languages and versions.
+ *
+ * Both functions give a new handle to a queue, which any thread may use. Free it with
+ * lapiz_task_queue_free. NULL on error. */
 
-/* The shared executor. `container` is the App container or a child of it. NULL on
- * error. */
-LAPIZ_EXPORT LapizMainThreadExecutor* lapiz_executor_shared(LapizDiContainer* container);
+/* The global executor, Lapiz.Utilities.UnityMainThreadExecutor. Unity's player loop
+ * runs it, from the first App container until the game exits, so also through a soft
+ * restart. Call from any thread. */
+LAPIZ_EXPORT LapizTaskQueue* lapiz_unity_main_thread_executor(void);
 
-/* The mod's own executor in `container`, which drops its work when that container is
- * disposed. Each container and mod has its own, bound on first use with `mod_id` as
- * its Zenject id. Call from a Zenject install callback. NULL on error. */
-LAPIZ_EXPORT LapizMainThreadExecutor* lapiz_executor_scoped(LapizDiContainer* container,
-                                                            const char* mod_id, size_t mod_id_len);
+/* The class to inject for it. Lapiz binds it in the App container, where Zenject only
+ * makes an object once something injects it. NULL on error. */
+LAPIZ_EXPORT const Il2CppClass* lapiz_unity_main_thread_executor_class(void);
 
-/* The class of MainThreadExecutor, or NULL on error. */
-LAPIZ_EXPORT const Il2CppClass* lapiz_executor_class(void);
+/* The mod's own executor in `container`, Lapiz.Utilities.MainThreadScopedExecutor.
+ * Zenject ticks it, and it drops its work when that container is disposed. Each
+ * container and mod has its own, bound on first use with `mod_id` as its Zenject id, so
+ * call this first from a Zenject install callback. */
+LAPIZ_EXPORT LapizTaskQueue* lapiz_main_thread_scoped_executor(LapizDiContainer* container,
+                                                               const char* mod_id, size_t mod_id_len);
 
-/* A new handle to the executor's queue, which can outlive the executor. Free it
- * with lapiz_task_queue_free. NULL on error. */
-LAPIZ_EXPORT LapizTaskQueue* lapiz_executor_queue(const LapizMainThreadExecutor* executor);
-
-/* Runs `runnable` on the next frame. Drops it if the executor's container was
+/* Runs `runnable` on the next frame. Drops it if a scoped executor's container was
  * disposed, or is before then. Call from any thread. Does not change
  * lapiz_last_error. */
 LAPIZ_EXPORT void lapiz_task_queue_push(const LapizTaskQueue* queue, LapizRunnable runnable);

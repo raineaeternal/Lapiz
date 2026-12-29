@@ -35,7 +35,7 @@ use lapiz_rs::{
     },
     coroutine::{self, StartCoroutine},
     libil2cpp::{NonNullGc, SafePtr},
-    task::{self, UnityExecutor, MainThreadExecutor, TaskExt},
+    task::{self, TaskExt, UnityExecutor, UnityMainThreadExecutor},
 };
 use tokio::{runtime::Handle, time};
 use log::{error, info, warn};
@@ -56,10 +56,10 @@ fn install() -> Result {
     let zenjector = zenjector()?;
     let tokio = task::tokio_builder().worker_threads(2).build()?;
 
-    // The App container lives as long as the game, and so do its tasks. The
+    // The executor is global, so its tasks run until the game exits. The
     // callback owns the Tokio runtime, which keeps that running too.
-    zenjector.install(Location::APP, move |container| {
-        let main = match UnityExecutor::resolve(container) {
+    zenjector.install(Location::APP, move |_| {
+        let main = match UnityMainThreadExecutor::get() {
             Ok(main) => main,
             Err(e) => return error!("finding the executor failed: {e}"),
         };
@@ -118,7 +118,7 @@ async fn watch_frame_rate(main: UnityExecutor) -> Result {
             warn!("the main thread is busy; trying again next minute");
             continue;
         };
-        // The first `?` ends the task once the executor's container is gone.
+        // The first `?` is for an executor that ended, which the global one does not.
         let frame = frame??;
 
         // Tokio again.
@@ -131,7 +131,7 @@ async fn watch_frame_rate(main: UnityExecutor) -> Result {
 
 /// Runs when the menu shows the details of a level the player owns.
 #[affinity_hook(StandardLevelDetailViewController::ShowOwnedContent, mod_id = &MOD_INFO.id)]
-#[inject(MainThreadExecutor)]
+#[inject(UnityMainThreadExecutor)]
 fn show_level(this: &mut StandardLevelDetailViewController) {
     show_level.original(this);
 

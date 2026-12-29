@@ -14,10 +14,23 @@ namespace Zenject {
     class DiContainer;
 }
 
-// Runs the work in its queue once per frame, until the container it is bound into is
-// disposed. Lapiz binds one into the App container, which all mods share and can
-// inject. Mods can add their own to a container with a shorter life.
-DECLARE_CLASS_CODEGEN_INTERFACES(Lapiz::Utilities, MainThreadExecutor, System::Object, ::Zenject::ITickable*, ::System::IDisposable*) {
+// The global executor, like C#'s UniTask: a step in Unity's player loop runs its queue
+// once per frame, until the game exits. It belongs to no container, so its work also
+// survives a soft restart. The queue is static, and an object only exists once somebody
+// injects this class.
+DECLARE_CLASS_CODEGEN(Lapiz::Utilities, UnityMainThreadExecutor, System::Object) {
+    DECLARE_DEFAULT_CTOR();
+
+    public:
+        // Any thread may call this. Throws if Lapiz could not add to the player loop.
+        static std::shared_ptr<TaskQueue> Queue();
+        // Makes the class injectable from the App container. Does not create an object.
+        static void Bind(::Zenject::DiContainer* container);
+};
+
+// A mod's own executor in one container. Zenject ticks it, and drops its work when the
+// container is disposed.
+DECLARE_CLASS_CODEGEN_INTERFACES(Lapiz::Utilities, MainThreadScopedExecutor, System::Object, ::Zenject::ITickable*, ::System::IDisposable*) {
     DECLARE_DEFAULT_CTOR();
     DECLARE_SIMPLE_DTOR();
     DECLARE_OVERRIDE_METHOD_MATCH(void, Tick, &::Zenject::ITickable::Tick);
@@ -27,16 +40,8 @@ DECLARE_CLASS_CODEGEN_INTERFACES(Lapiz::Utilities, MainThreadExecutor, System::O
         // Shared with the handles that mods hold, which can outlive this object.
         std::shared_ptr<TaskQueue> queue;
 
-        // Binds the shared executor into the App container, before any mod installs.
-        static void InstallShared(::Zenject::DiContainer* container);
-        // The shared executor, from the App container or a child of it. Throws if
-        // there is none.
-        static MainThreadExecutor* Shared(::Zenject::DiContainer* container);
-        // The mod's own executor in exactly this container. Binds it on first use.
-        static MainThreadExecutor* Scoped(::Zenject::DiContainer* container, std::string_view mod_id);
-
-    private:
-        static MainThreadExecutor* Make();
+        // The mod's executor in exactly this container. Binds it on first use.
+        static MainThreadScopedExecutor* Get(::Zenject::DiContainer* container, std::string_view mod_id);
 };
 
 namespace Lapiz::Utilities::PlayerLoop {
@@ -44,6 +49,8 @@ namespace Lapiz::Utilities::PlayerLoop {
     FrameStep& FixedUpdate();
     // The step that runs once a frame is rendered.
     FrameStep& EndOfFrame();
+    // Adds Lapiz's steps to Unity's player loop, unless they are there. Main thread only.
+    void Install();
     // Throws if the steps are not in Unity's player loop.
     void RequireInstalled();
 }

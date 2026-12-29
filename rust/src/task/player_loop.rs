@@ -1,16 +1,18 @@
 //! Waits for moments within a frame, without a coroutine.
 //!
-//! Unity runs each frame as a list of steps, the player loop. Lapiz adds two steps of
-//! its own, shared by all mods, which poll the tasks that wait for that moment:
+//! Unity runs each frame as a list of steps, the player loop. Lapiz adds steps of
+//! its own, shared by all mods. Two of them poll the tasks that wait for that moment, and
+//! one runs the [`UnityMainThreadExecutor`](super::UnityMainThreadExecutor):
 //!
 //! ```text
 //!  ├─ physics ─┬─ update ─────── render ─┬─ present ─┤ next frame
 //!              │      │                  │
-//!     fixed_update  executor's tick   end_of_frame
+//!     fixed_update   executors      end_of_frame
 //! ```
 //!
 //! C#'s UniTask works the same way. If another mod replaces the player loop with a copy
-//! that lacks these steps, Lapiz adds them again within about a second.
+//! that lacks these steps, Lapiz adds them again when the game loads its next scene, or
+//! within about a second if there is a [`MainThreadScopedExecutor`](super::MainThreadScopedExecutor).
 
 use std::{ffi::c_void, future::poll_fn, sync::Arc};
 

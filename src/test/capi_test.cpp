@@ -96,26 +96,15 @@ namespace {
     std::atomic_bool executorsTested = false;
     void UseExecutors(LapizInstallFn*, LapizDiContainer* container) {
         if (executorsTested.exchange(true)) return;
-        // Lapiz binds it, so it is there without any mod's help.
-        auto shared = lapiz_executor_shared(container);
-        if (!shared || shared != lapiz_executor_shared(container)) {
-            LOG_FAIL("no shared executor: {}", lapiz_last_error() ? lapiz_last_error() : "it changed");
+        auto global = lapiz_unity_main_thread_executor();
+        auto scoped = lapiz_main_thread_scoped_executor(container, modId.data(), modId.size());
+        auto again = lapiz_main_thread_scoped_executor(container, modId.data(), modId.size());
+        auto other = lapiz_main_thread_scoped_executor(container, "other-mod", 9);
+        if (!global || !scoped || !again || !other) {
+            LOG_FAIL("no executor: {}", lapiz_last_error());
             return;
         }
-        LOG_OK("Lapiz has a shared executor");
-
-        auto scoped = lapiz_executor_scoped(container, modId.data(), modId.size());
-        auto other = lapiz_executor_scoped(container, "other-mod", 9);
-        if (!scoped || !other || scoped == shared || scoped == other ||
-            scoped != lapiz_executor_scoped(container, modId.data(), modId.size()) ||
-            shared != lapiz_executor_shared(container)) {
-            LOG_FAIL("scoped executors are not separate for each mod");
-            return;
-        }
-        LOG_OK("each mod has its own scoped executor");
-
-        for (auto executor : {shared, scoped}) {
-            auto queue = lapiz_executor_queue(executor);
+        for (auto queue : {global, scoped, again, other}) {
             lapiz_task_queue_push(queue, {.run = ExecutorRan, .drop = ExecutorDropped, .user_data = nullptr});
             // What was pushed still runs.
             lapiz_task_queue_free(queue);

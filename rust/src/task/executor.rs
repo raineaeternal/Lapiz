@@ -1,8 +1,7 @@
-//! The main-thread executor: a run queue owned by a Zenject container, which
-//! empties it once per frame.
+//! The main-thread executors: run queues that are emptied once per frame.
 //!
-//! The queue is in `liblapiz.so`, and mods can share it. Lapiz sees each task only as
-//! a [`raw::LapizRunnable`], so mods need not agree on a Rust version.
+//! The queues are in `liblapiz.so`. Lapiz sees each task only as a
+//! [`raw::LapizRunnable`], so mods need not agree on a Rust version.
 
 use std::{
     ffi::c_void,
@@ -14,7 +13,7 @@ use std::{
 };
 
 use async_task::{FallibleTask, Runnable};
-use libil2cpp::{Il2CppObject, NonNullGc, unsafe_impl_reference_type};
+use libil2cpp::{Il2CppObject, unsafe_impl_reference_type};
 
 use crate::{
     Error, ModInfo, Result,
@@ -22,37 +21,71 @@ use crate::{
     zenject::DiContainer,
 };
 
-/// Runs futures on the Unity main thread, for as long as its Zenject container lives.
+/// The global main-thread executor, like C#'s UniTask. Unity's player loop runs it, for
+/// all mods, until the game exits.
 ///
-/// Lapiz has one in the App container, which all mods share: get it with
-/// [`resolve`](Self::resolve), or by injecting a [`MainThreadExecutor`] into an
-/// affinity hook. For work that must end with a scene, make one with
-/// [`scoped`](Self::scoped).
+/// Its tasks belong to no Zenject container, so they also survive a soft restart: use it
+/// to finish saving, for example. A task that uses the objects of a container should end
+/// with it, so run that on a [`MainThreadScopedExecutor`].
 ///
-/// This is a handle, which any thread may use and clone.
+/// This is the il2cpp class. Use [`get`](Self::get), or inject it into an affinity hook:
+///
+/// ```no_run
+/// use lapiz_rs::{affinity_hook, bs_cordl::GlobalNamespace::PauseController, task::UnityMainThreadExecutor};
+///
+/// #[affinity_hook(PauseController::Pause)]
+/// #[inject(UnityMainThreadExecutor)]
+/// fn pause(this: &mut PauseController) {
+///     pause.injected().executor().spawn(async { /* ... */ });
+///     pause.original(this)
+/// }
+/// # fn main() {}
+/// ```
+#[repr(C)]
+#[derive(Debug)]
+pub struct UnityMainThreadExecutor {
+    object: Il2CppObject,
+}
+
+impl UnityMainThreadExecutor {
+    /// The executor, from any thread. Tasks that you start before the game has its App
+    /// container wait for that.
+    ///
+    /// Fails if Lapiz could not add its step to the player loop.
+    pub fn get() -> Result<UnityExecutor> {
+        raw::safe::unity_main_thread_executor().map(UnityExecutor::new)
+    }
+
+    /// The same, from an injected object.
+    ///
+    /// # Panics
+    /// If [`get`](Self::get) fails.
+    pub fn executor(&self) -> UnityExecutor {
+        Self::get().expect("the player loop has no step for the main-thread executor")
+    }
+}
+
+/// A mod's own main-thread executor in one Zenject container, which ticks it.
 ///
 /// When the container is disposed, unfinished tasks are cancelled: at once if they are
-/// ready to run, otherwise when they next wake. The App container lives as long as the
-/// game, except in a soft restart.
-///
-/// TODO: make a global executor that runs tasks outside of Zenject containers, so that tasks can run even after the container is disposed. This would be useful for tasks that need to finish even during a soft shutdown, such as saving data or cleaning up resources.
+/// ready to run, otherwise when they next wake.
+#[derive(Debug)]
+pub enum MainThreadScopedExecutor {}
+
+impl MainThreadScopedExecutor {
+    /// This mod's executor in exactly this container. The first call binds it, so make
+    /// that from a [`Zenjector::install`](crate::Zenjector::install) callback.
+    pub fn get(container: &mut DiContainer, mod_info: &ModInfo) -> Result<UnityExecutor> {
+        raw::safe::main_thread_scoped_executor(container.into(), &mod_info.id).map(UnityExecutor::new)
+    }
+}
+
+/// Runs futures on the Unity main thread. A handle to the [`UnityMainThreadExecutor`] or
+/// a [`MainThreadScopedExecutor`], which any thread may use and clone.
 #[derive(Debug, Clone)]
 pub struct UnityExecutor(Arc<Queue>);
 
 impl UnityExecutor {
-    /// The executor that all mods share. `container` is the App container or a child of
-    /// it, so any container that [`Zenjector::install`](crate::Zenjector::install) gives.
-    pub fn resolve(container: &mut DiContainer) -> Result<Self> {
-        Self::of(raw::safe::executor_shared(container.into())?)
-    }
-
-    /// This mod's own executor in exactly this container, which cancels its tasks when
-    /// the container is disposed. The first call binds it, so call this from a
-    /// [`Zenjector::install`](crate::Zenjector::install) callback.
-    pub fn scoped(container: &mut DiContainer, mod_info: &ModInfo) -> Result<Self> {
-        Self::of(raw::safe::executor_scoped(container.into(), &mod_info.id)?)
-    }
-
     /// Starts `future` on the main thread. It is first polled on the next frame.
     ///
     /// A panic inside the future aborts the game.
@@ -65,7 +98,8 @@ impl UnityExecutor {
     }
 
     /// Runs `future` on the main thread and returns its output to the caller,
-    /// which may be on any runtime. Fails if the container is disposed first.
+    /// which may be on any runtime. Fails if a scoped executor's container is
+    /// disposed first.
     ///
     /// Unlike with [`spawn`](Self::spawn), dropping the returned future cancels
     /// the work.
@@ -78,35 +112,8 @@ impl UnityExecutor {
     }
 }
 
-/// The il2cpp object behind an [`UnityExecutor`]. Inject it to use the shared executor
-/// in an affinity hook:
-///
-/// ```no_run
-/// use lapiz_rs::{affinity_hook, bs_cordl::GlobalNamespace::PauseController, task::MainThreadExecutor};
-///
-/// #[affinity_hook(PauseController::Pause)]
-/// #[inject(MainThreadExecutor)]
-/// fn pause(this: &mut PauseController) {
-///     pause.injected().executor().spawn(async { /* ... */ });
-///     pause.original(this)
-/// }
-/// # fn main() {}
-/// ```
-#[repr(C)]
-#[derive(Debug)]
-pub struct MainThreadExecutor {
-    object: Il2CppObject,
-}
-
-impl MainThreadExecutor {
-    /// The executor, which can outlive this object and move between threads.
-    pub fn executor(&self) -> UnityExecutor {
-        UnityExecutor::of(self.into()).expect("the executor has a queue")
-    }
-}
-
 /// A task started by [`UnityExecutor::spawn`]. Await it, from any runtime, for its
-/// output. Fails if the executor's container is disposed first.
+/// output. Fails if a scoped executor's container is disposed first.
 ///
 /// Dropping the handle detaches the task, which keeps running. Use
 /// [`cancel`](Self::cancel) to stop it.
@@ -143,14 +150,13 @@ impl<T> Drop for JoinHandle<T> {
     }
 }
 
-unsafe_impl_reference_type!(in ::libil2cpp for MainThreadExecutor.object => Lapiz.Utilities.MainThreadExecutor {
-    raw::safe::executor_class().unwrap_or_else(|e| panic!("Lapiz.Utilities.MainThreadExecutor: {e}"))
+unsafe_impl_reference_type!(in ::libil2cpp for UnityMainThreadExecutor.object => Lapiz.Utilities.UnityMainThreadExecutor {
+    raw::safe::unity_main_thread_executor_class().unwrap_or_else(|e| panic!("Lapiz.Utilities.UnityMainThreadExecutor: {e}"))
 });
 
 impl UnityExecutor {
-    fn of(object: NonNullGc<MainThreadExecutor>) -> Result<Self> {
-        let queue = raw::safe::executor_queue(object)?;
-        Ok(Self(Arc::new(Queue(queue))))
+    fn new(queue: NonNull<raw::LapizTaskQueue>) -> Self {
+        Self(Arc::new(Queue(queue)))
     }
 
     /// Makes a task and queues it for its first poll. `async_task` calls the closure
@@ -176,7 +182,7 @@ unsafe impl Send for Queue {}
 unsafe impl Sync for Queue {}
 
 impl Queue {
-    /// Queues a task to be polled, or cancels it if the executor's container was
+    /// Queues a task to be polled, or cancels it if a scoped executor's container was
     /// disposed. Runs inside `Waker::wake`, on any thread, so the task itself does not
     /// continue here.
     fn push(&self, runnable: Runnable) {
