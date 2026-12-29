@@ -1,15 +1,21 @@
 //! A flag that a future can wait for.
 
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    ffi::c_void,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     task::{Context, Poll},
 };
 
 use atomic_waker::AtomicWaker;
 
+use crate::lapiz_raw::LapizRunnable;
+
 /// Set once, on any thread. Wakes the last task that polled it.
 #[derive(Debug, Default)]
-pub struct Signal {
+pub(crate) struct Signal {
     finished: AtomicBool,
     waker: AtomicWaker,
 }
@@ -32,5 +38,25 @@ impl Signal {
     pub(crate) fn finish(&self) {
         self.finished.store(true, Ordering::Release);
         self.waker.wake();
+    }
+
+    /// Work for Lapiz that finishes the signal when it runs.
+    pub(crate) fn finisher(self: &Arc<Self>) -> LapizRunnable {
+        // SAFETY, for both: Lapiz passes the pointer from `Arc::into_raw`, and calls
+        // only one of them, once.
+        unsafe extern "C" fn run(signal: *mut c_void) {
+            unsafe { from_raw(signal) }.finish();
+        }
+        unsafe extern "C" fn cancel(signal: *mut c_void) {
+            drop(unsafe { from_raw(signal) });
+        }
+        unsafe fn from_raw(signal: *mut c_void) -> Arc<Signal> {
+            unsafe { Arc::from_raw(signal.cast_const().cast()) }
+        }
+        LapizRunnable {
+            run: Some(run),
+            drop: Some(cancel),
+            user_data: Arc::into_raw(Arc::clone(self)).cast_mut().cast(),
+        }
     }
 }

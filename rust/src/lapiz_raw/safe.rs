@@ -22,18 +22,12 @@ pub fn str_slice(value: &str) -> LapizStr {
     LapizStr { data: value.as_ptr().cast(), len: value.len() }
 }
 
-/// Casts an object to another class. The
-/// caller must have checked that it is one.
-pub fn handle_mut<T, U>(value: &mut T) -> NonNullGc<U> {
-    NonNull::from(value).cast().into()
-}
-
 fn str_ptr(value: &str) -> (*const c_char, usize) {
     (value.as_ptr().cast(), value.len())
 }
 
 /// Copies Lapiz's error for the last call on this thread.
-pub(crate) fn last_error_message() -> String {
+pub fn last_error_message() -> String {
     // SAFETY: returns NULL or a NUL-terminated string that stays valid
     // until the next lapiz_* call on this thread. We copy it immediately.
     let ptr = unsafe { lapiz_last_error() };
@@ -58,9 +52,7 @@ fn raw_ptr<T>(object: NonNullGc<T>) -> *mut T {
 }
 
 /// Returns the zenjector for a mod, creating it on first use.
-pub fn zenjector_get(
-    mod_info: &ModInfo,
-) -> Result<NonNull<LapizZenjector>> {
+pub fn zenjector_get(mod_info: &ModInfo) -> Result<NonNull<LapizZenjector>> {
     let (mod_id, mod_id_len) = str_ptr(&mod_info.id);
     let (version, version_len) = str_ptr(&mod_info.version);
     let version_long = mod_info.version_long as u64;
@@ -215,7 +207,6 @@ pub fn object_state_container_free(container: NonNull<LapizObjectStateContainer>
 
 /// Creates a redecorator registration. Bind it with
 /// [`redecorator_registration_bind`].
-#[allow(clippy::too_many_arguments)]
 pub fn redecorator_registration_new(
     contract: &str,
     prefab_type: NonNullGc<Il2CppReflectionType>,
@@ -382,14 +373,14 @@ pub fn frame_wait(moment: LapizFrameMoment, runnable: LapizRunnable) -> Result<(
     check(unsafe { lapiz_frame_wait(moment, runnable) })
 }
 
-/// Invokes `continuation` when `task` completes.
+/// Runs `runnable` when `task` completes.
 #[cfg(feature = "async")]
 pub fn task_on_completed(
     task: NonNullGc<LapizTask>,
-    continuation: LapizTaskContinuation,
+    runnable: LapizRunnable,
 ) -> Result<()> {
-    // SAFETY: `task` is non-null and the shim owns `continuation`.
-    check(unsafe { lapiz_task_on_completed(raw_ptr(task), continuation) })
+    // SAFETY: `task` is non-null and Lapiz owns `runnable`.
+    check(unsafe { lapiz_task_on_completed(raw_ptr(task), runnable) })
 }
 
 /// A new C# coroutine that runs `enumerator`.

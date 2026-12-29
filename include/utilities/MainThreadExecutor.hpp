@@ -41,14 +41,3 @@ DECLARE_CLASS_CODEGEN_INTERFACES(Lapiz::Utilities, MainThreadScopedExecutor, Sys
         // The mod's executor in exactly this container. Binds it on first use.
         static MainThreadScopedExecutor* Get(::Zenject::DiContainer* container, std::string_view mod_id);
 };
-
-namespace Lapiz::Utilities::PlayerLoop {
-    // The step that runs after each physics step, where Unity resumes WaitForFixedUpdate.
-    FrameStep& FixedUpdate();
-    // The step that runs once a frame is rendered.
-    FrameStep& EndOfFrame();
-    // Adds Lapiz's steps to Unity's player loop. Call once, on the main thread.
-    void Install();
-    // Throws if the steps are not in Unity's player loop.
-    void RequireInstalled();
-}

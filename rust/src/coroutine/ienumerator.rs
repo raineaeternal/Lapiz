@@ -7,7 +7,7 @@ use libil2cpp::{Il2CppObject, NonNullGc};
 
 use super::state::State;
 use crate::{
-    Error, Result,
+    Result,
     class::Itself,
     exception::{self, IntoException},
     lapiz_raw as raw,
@@ -18,7 +18,7 @@ use crate::{
 /// [`start_coroutine`](StartCoroutine::start_coroutine).
 ///
 /// Implemented for futures whose output is `()`, or a `Result` of that with a C#
-/// [exception](IntoException) or an [`Error`]. A coroutine cannot return a value: for that, use
+/// [exception](IntoException) or an [`Error`](crate::Error). A coroutine cannot return a value: for that, use
 /// [`into_il2cpp_task`](crate::task::IntoIl2CppTask::into_il2cpp_task).
 pub trait IntoIEnumerator<Via>: Future {
     /// A C# coroutine that runs this future.

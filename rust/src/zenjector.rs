@@ -20,10 +20,6 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Zenjector(NonNull<raw::LapizZenjector>);
 
-fn params(parameters: Option<&mut Il2CppArray<Il2CppObject>>) -> Option<NonNullGc<raw::Il2CppArray>> {
-    parameters.map(NonNullGc::from)
-}
-
 impl Zenjector {
     /// Returns the zenjector for a mod, creating it on first use.
     ///
@@ -77,7 +73,7 @@ impl Zenjector {
             self.0,
             installer,
             location.bits(),
-            params(parameters),
+            parameters.map(NonNullGc::from),
         )
     }
 
@@ -93,7 +89,7 @@ impl Zenjector {
     ) -> Result<()> {
         let installer = class::ptr_of::<T>();
         let base = class::ptr_of::<TBase>();
-        raw::safe::zenjector_install_installer_with(self.0, installer, base, params(parameters))
+        raw::safe::zenjector_install_installer_with(self.0, installer, base, parameters.map(NonNullGc::from))
     }
 
     /// Finds the first `T` in the `SceneDecoratorContext` whose contract name

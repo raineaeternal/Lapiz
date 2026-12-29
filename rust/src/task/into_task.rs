@@ -194,14 +194,14 @@ where
 {
     /// Makes the C# object that controls the task.
     fn new() -> Result<Self> {
-        let source = TaskCompletionSource_1::New_0().map_err(Error::from)?;
+        let source = TaskCompletionSource_1::New_0()?;
         Ok(Self(Some(source.into())))
     }
 
     /// The C# task that this completes, to give to C#.
     fn task(&self) -> Result<NonNullGc<Task_1<T>>> {
         let mut source = self.0.as_ref().expect("the promise is unused").as_weak();
-        let task = source.get_Task().map_err(Error::from)?;
+        let task = source.get_Task()?;
         NonNullGc::new(task).ok_or_else(|| Error::new("the TaskCompletionSource has no task"))
     }
 

@@ -80,7 +80,6 @@ typedef struct LapizMutateFn LapizMutateFn;
 typedef struct LapizInstantiatedFn LapizInstantiatedFn;
 typedef struct LapizSaberFactoryFn LapizSaberFactoryFn;
 typedef struct LapizRedecorateFn LapizRedecorateFn;
-typedef struct LapizTaskSignal LapizTaskSignal;
 typedef struct LapizEnumeratorState LapizEnumeratorState;
 
 typedef struct LapizInstallCallback {
@@ -113,13 +112,6 @@ typedef struct LapizRedecorateCallback {
     void (*drop)(LapizRedecorateFn* user_data);
 } LapizRedecorateCallback;
 
-/* Wakes the Rust future that waits for a C# task. */
-typedef struct LapizTaskContinuation {
-    void (*invoke)(const LapizTaskSignal* user_data); /* the task completed */
-    const LapizTaskSignal* user_data;
-    void (*drop)(const LapizTaskSignal* user_data);
-} LapizTaskContinuation;
-
 /* A Rust future as the body of a C# coroutine. */
 typedef struct LapizEnumerator {
     /* Returns false at the end, and otherwise sets `*current` to what to yield. */
@@ -128,8 +120,8 @@ typedef struct LapizEnumerator {
     void (*drop)(LapizEnumeratorState* user_data); /* on any thread */
 } LapizEnumerator;
 
-/* Work that runs once, on the main thread. Lapiz calls exactly one of `run` and
- * `drop`, which frees `user_data`. `drop` can run on any thread. */
+/* Work that runs at most once. Lapiz calls exactly one of `run` and `drop`, which
+ * frees `user_data`. `drop` can run on any thread. */
 typedef struct LapizRunnable {
     void (*run)(void* user_data);
     void (*drop)(void* user_data);
@@ -313,9 +305,9 @@ LAPIZ_EXPORT LapizTaskQueue* lapiz_unity_main_thread_executor(void);
 LAPIZ_EXPORT LapizTaskQueue* lapiz_main_thread_scoped_executor(LapizDiContainer* container,
                                                                const char* mod_id, size_t mod_id_len);
 
-/* Runs `runnable` on the next frame. Drops it if a scoped executor's container was
- * disposed, or is before then. Call from any thread. Does not change
- * lapiz_last_error. */
+/* Runs `runnable` on the main thread, on the next frame. Drops it if a scoped
+ * executor's container was disposed, or is before then. Call from any thread. Does
+ * not change lapiz_last_error. */
 LAPIZ_EXPORT void lapiz_task_queue_push(const LapizTaskQueue* queue, LapizRunnable runnable);
 
 /* Frees the handle. What was pushed still runs. */
@@ -327,13 +319,13 @@ typedef uint32_t LapizFrameMoment;
 #define LAPIZ_FRAME_END 1          /* once the frame is rendered, like WaitForEndOfFrame */
 
 /* Runs `runnable` the next time that Unity reaches `moment`, and right after it
- * what it pushed to a task queue. Fails before Lapiz's late_load, or if Lapiz
- * could not add to the player loop. Call from any thread. */
+ * what it pushed to a task queue. Before Lapiz's late_load, this waits for that. Fails
+ * if Lapiz could not add to the player loop. Call from any thread. */
 LAPIZ_EXPORT bool lapiz_frame_wait(LapizFrameMoment moment, LapizRunnable runnable);
 
-/* Invokes `continuation` when `task` completes, on whichever thread C# picks.
+/* Runs `runnable` when `task` completes, on whichever thread C# picks.
  * Also works if it has already completed. */
-LAPIZ_EXPORT bool lapiz_task_on_completed(LapizTask* task, LapizTaskContinuation continuation);
+LAPIZ_EXPORT bool lapiz_task_on_completed(LapizTask* task, LapizRunnable runnable);
 
 /* A new C# coroutine that runs `enumerator`, which it owns. NULL on error. */
 LAPIZ_EXPORT LapizIEnumerator* lapiz_enumerator_new(LapizEnumerator enumerator);

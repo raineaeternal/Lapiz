@@ -44,8 +44,8 @@ Changing the C API means editing `shared/capi/lapiz_c.h`, `src/capi/lapiz_c.cpp`
 
 | Feature | Effect |
 | --- | --- |
-| `link` (default) | Compiles the C shim and links Lapiz's shared libraries. Only takes effect on Android. |
-| `async` (default) | The `task`, `coroutine` and `exception` modules, and the C# types they need in `bs_cordl`. Without it only `System.Exception` (used by `Error`) is generated. |
+| `link` (default) | Links `liblapiz.so`. Only takes effect on Android. |
+| `async` (default) | The `task`, `coroutine` and `exception` modules, and the C# types they need in `bs_cordl`. |
 | `tokio` | `task::tokio_builder`, for a Tokio runtime whose threads are attached to IL2CPP. Implies `async`. |
 
 ## Usage

@@ -1,8 +1,8 @@
 #include "_config.h"
 #include "utilities/hooking.hpp"
 #include "utilities/logging.hpp"
-#include "utilities/MainThreadExecutor.hpp"
 #include "utilities/MainThreadScheduler.hpp"
+#include "utilities/PlayerLoop.hpp"
 
 #include "zenject/Zenjector.hpp"
 #include "zenject/Location.hpp"

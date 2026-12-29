@@ -25,6 +25,7 @@
 #include "objects/TemplateRedecoratorRegistration.hpp"
 #include "sabers/SaberModelRegistration.hpp"
 #include "utilities/MainThreadExecutor.hpp"
+#include "utilities/PlayerLoop.hpp"
 #include "utilities/TaskQueue.hpp"
 #include "utilities/ZenjectExtensions.hpp"
 #include "zenject/Location.hpp"
@@ -545,7 +546,7 @@ void lapiz_task_queue_free(LapizTaskQueue* queue) { delete queue; }
 bool lapiz_frame_wait(LapizFrameMoment moment, LapizRunnable runnable) {
     return guarded(false, [&] {
         Runnable owned(runnable);
-        PlayerLoop::RequireInstalled();
+        PlayerLoop::RequireSteps();
         switch (moment) {
             case LAPIZ_FRAME_FIXED_UPDATE: PlayerLoop::FixedUpdate().Wait(std::move(owned)); return true;
             case LAPIZ_FRAME_END: PlayerLoop::EndOfFrame().Wait(std::move(owned)); return true;
@@ -554,9 +555,11 @@ bool lapiz_frame_wait(LapizFrameMoment moment, LapizRunnable runnable) {
     });
 }
 
-bool lapiz_task_on_completed(LapizTask* task, LapizTaskContinuation continuation) {
+bool lapiz_task_on_completed(LapizTask* task, LapizRunnable runnable) {
     return guarded(false, [&] {
-        std::function<void()> resume = [owned = own(continuation)] { owned->cb.invoke(owned->cb.user_data); };
+        // Shared, because std::function must be copyable.
+        auto owned = std::make_shared<Runnable>(runnable);
+        std::function<void()> resume = [owned] { std::move(*owned).Run(); };
         if (!require(task, "task")) return false;
         // What `await task.ConfigureAwait(false)` does: resume on any thread,
         // without capturing the caller's context.

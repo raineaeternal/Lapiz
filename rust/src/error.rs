@@ -39,12 +39,9 @@ impl Error {
         Self { message: message.into(), exception: None }
     }
 
+    /// An error for a C# exception, with a message of your own.
     pub fn new_exception(message: impl Into<String>, exception: impl Into<SafePtr<Exception>>) -> Self {
         Self { message: message.into(), exception: Some(exception.into()) }
-    }
-
-    pub fn with_exception(self, exception: SafePtr<Exception>) -> Self {
-        Self { exception: Some(exception), ..self }
     }
 
     /// Reads the shim's error for the last call on this thread.

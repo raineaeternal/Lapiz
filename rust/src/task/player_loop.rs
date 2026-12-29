@@ -12,7 +12,7 @@
 //!
 //! C#'s UniTask works the same way.
 
-use std::{ffi::c_void, future::poll_fn, sync::Arc};
+use std::{future::poll_fn, sync::Arc};
 
 use crate::{Result, lapiz_raw as raw, signal::Signal};
 
@@ -27,7 +27,7 @@ use crate::{Result, lapiz_raw as raw, signal::Signal};
 ///
 /// On another runtime this works too, but the frame does not wait for it.
 ///
-/// Fails before Lapiz's `late_load`, or if Lapiz could not add its steps.
+/// Fails if Lapiz could not add its steps to the player loop.
 /// In a coroutine, use
 /// [`coroutine::wait_for_end_of_frame`](crate::coroutine::wait_for_end_of_frame).
 pub async fn wait_for_end_of_frame() -> Result<()> {
@@ -44,21 +44,8 @@ pub async fn wait_for_fixed_update() -> Result<()> {
 }
 
 async fn wait(moment: raw::LapizFrameMoment) -> Result<()> {
-    // SAFETY, for both: Lapiz passes the pointer from `Arc::into_raw`, and calls only
-    // one of them, once.
-    unsafe extern "C" fn finish(signal: *mut c_void) {
-        unsafe { Arc::from_raw(signal.cast_const().cast::<Signal>()) }.finish();
-    }
-    unsafe extern "C" fn drop_signal(signal: *mut c_void) {
-        drop(unsafe { Arc::from_raw(signal.cast_const().cast::<Signal>()) });
-    }
     let signal = Arc::new(Signal::default());
-    let runnable = raw::LapizRunnable {
-        run: Some(finish),
-        drop: Some(drop_signal),
-        user_data: Arc::into_raw(Arc::clone(&signal)).cast_mut().cast(),
-    };
-    raw::safe::frame_wait(moment, runnable)?;
+    raw::safe::frame_wait(moment, signal.finisher())?;
     poll_fn(|cx| signal.poll(cx)).await;
     Ok(())
 }

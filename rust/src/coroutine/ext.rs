@@ -6,7 +6,10 @@ use bs_cordl::{System::Collections::IEnumerator, UnityEngine::YieldInstruction};
 use libil2cpp::{Gc, Il2CppObject, NonNullGc, RefType, SafePtr};
 
 use super::CSharpCoroutine;
-use crate::Error;
+use crate::{
+    Error,
+    class::{Itself, Parent},
+};
 
 /// Adds [`as_coroutine`](Self::as_coroutine) to what a C# coroutine can
 /// `yield return`: a `YieldInstruction` (which includes `AsyncOperation` and
@@ -67,8 +70,6 @@ pub trait Yieldable<Via>: RefType {}
 /// [`Yieldable`] because it implements `IEnumerator`.
 #[derive(Debug)]
 pub enum Enumerator {}
-
-pub use crate::class::{Itself, Parent};
 
 impl Yieldable<Itself> for YieldInstruction {}
 impl Yieldable<Itself> for IEnumerator {}

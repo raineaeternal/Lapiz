@@ -84,6 +84,23 @@ impl UnityExecutor {
     {
         self.start(future).await.ok_or_else(cancelled)
     }
+
+    fn new(queue: NonNull<raw::LapizTaskQueue>) -> Self {
+        Self(Arc::new(Queue(queue)))
+    }
+
+    /// Makes a task and queues it for its first poll. `async_task` calls the closure
+    /// again on each wake, which is how a waiting task gets back in the queue.
+    fn start<F>(&self, future: F) -> FallibleTask<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        let queue = Arc::clone(&self.0);
+        let (runnable, task) = async_task::spawn(future, move |runnable| queue.push(runnable));
+        runnable.schedule();
+        task.fallible()
+    }
 }
 
 /// A task started by [`UnityExecutor::spawn`]. Await it, from any runtime, for its
@@ -121,25 +138,6 @@ impl<T> Drop for JoinHandle<T> {
         if let Some(task) = self.0.take() {
             task.detach();
         }
-    }
-}
-
-impl UnityExecutor {
-    fn new(queue: NonNull<raw::LapizTaskQueue>) -> Self {
-        Self(Arc::new(Queue(queue)))
-    }
-
-    /// Makes a task and queues it for its first poll. `async_task` calls the closure
-    /// again on each wake, which is how a waiting task gets back in the queue.
-    fn start<F>(&self, future: F) -> FallibleTask<F::Output>
-    where
-        F: Future + Send + 'static,
-        F::Output: Send + 'static,
-    {
-        let queue = Arc::clone(&self.0);
-        let (runnable, task) = async_task::spawn(future, move |runnable| queue.push(runnable));
-        runnable.schedule();
-        task.fallible()
     }
 }
 

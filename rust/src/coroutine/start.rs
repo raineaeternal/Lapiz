@@ -81,7 +81,7 @@ impl StartCoroutine for MonoBehaviour {
         F: IntoIEnumerator<Via>,
     {
         let coroutine = future.into_ienumerator()?;
-        self.StartCoroutine_IEnumerator2(coroutine.into()).map_err(Error::from)
+        Ok(self.StartCoroutine_IEnumerator2(coroutine.into())?)
     }
 
     fn run_coroutine<F>(

@@ -12,8 +12,9 @@ use crate::{
     zenject::DiContainer,
 };
 
-fn prefab<T: RefType>(prefab: &mut T) -> NonNullGc<SaberModelController> {
-    raw::safe::handle_mut::<_, SaberModelController>(prefab)
+/// The prefab as its base class.
+fn prefab<T: RefType + SaberModel<Via>, Via>(prefab: &mut T) -> NonNullGc<SaberModelController> {
+    NonNull::from(prefab).cast().into()
 }
 
 /// A bound saber model registration: Lapiz's `SaberModelRegistrationWrapper`.

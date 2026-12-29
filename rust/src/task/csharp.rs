@@ -35,6 +35,23 @@ impl CSharpTask {
     }
 }
 
+/// A future that fails with the error, for when there is no task to await.
+impl From<Error> for CSharpTask {
+    fn from(e: Error) -> Self {
+        Self { task: Err(e), completion: Completion::default() }
+    }
+}
+
+impl Future for CSharpTask {
+    type Output = Result<()>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = self.get_mut();
+        let task = this.task.as_ref().map_err(Clone::clone)?;
+        this.completion.poll(task.as_weak(), cx)
+    }
+}
+
 /// A [`Future`] over a C# `Task<TResult>`, yielding its result. Usually made by
 /// [`TaskExt::as_task`].
 ///
@@ -62,45 +79,6 @@ where
     }
 }
 
-/// Waits for `duration` using C#'s `Task.Delay`, on any executor.
-///
-/// Prefer your runtime's own timer if you have one. This one makes several
-/// IL2CPP calls and allocates C# objects, which Rust timers avoid. With Tokio,
-/// from a [`UnityExecutor`](super::UnityExecutor) task:
-///
-/// ```ignore
-/// tokio.spawn(async { tokio::time::sleep(duration).await }).await?;
-/// ```
-///
-/// The `async` block matters: `tokio::time::sleep` panics when called outside
-/// a Tokio runtime, and a panic in a main-thread task aborts the game.
-pub async fn sleep(duration: Duration) -> Result<()> {
-    let millis = duration.as_millis().try_into().unwrap_or(i32::MAX);
-    Task::Delay_i32_2(millis).as_task().await
-}
-
-impl From<NonNullGc<Task>> for CSharpTask {
-    fn from(task: NonNullGc<Task>) -> Self {
-        Self::new(task)
-    }
-}
-
-impl<T> From<NonNullGc<Task_1<T>>> for CSharpTaskResult<T>
-where
-    T: Type + Argument + Returned,
-{
-    fn from(task: NonNullGc<Task_1<T>>) -> Self {
-        Self::new(task)
-    }
-}
-
-/// A future that fails with the error, for when there is no task to await.
-impl From<Error> for CSharpTask {
-    fn from(e: Error) -> Self {
-        Self { task: Err(e), completion: Completion::default() }
-    }
-}
-
 /// A future that fails with the error, for when there is no task to await.
 impl<T> From<Error> for CSharpTaskResult<T>
 where
@@ -108,16 +86,6 @@ where
 {
     fn from(e: Error) -> Self {
         Self { task: Err(e), completion: Completion::default() }
-    }
-}
-
-impl Future for CSharpTask {
-    type Output = Result<()>;
-
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let this = self.get_mut();
-        let task = this.task.as_ref().map_err(Clone::clone)?;
-        this.completion.poll(task.as_weak(), cx)
     }
 }
 
@@ -137,6 +105,23 @@ where
     }
 }
 
+/// Waits for `duration` using C#'s `Task.Delay`, on any executor.
+///
+/// Prefer your runtime's own timer if you have one. This one makes several
+/// IL2CPP calls and allocates C# objects, which Rust timers avoid. With Tokio,
+/// from a [`UnityExecutor`](super::UnityExecutor) task:
+///
+/// ```ignore
+/// tokio.spawn(async { tokio::time::sleep(duration).await }).await?;
+/// ```
+///
+/// The `async` block matters: `tokio::time::sleep` panics when called outside
+/// a Tokio runtime, and a panic in a main-thread task aborts the game.
+pub async fn sleep(duration: Duration) -> Result<()> {
+    let millis = duration.as_millis().try_into().unwrap_or(i32::MAX);
+    Task::Delay_i32_2(millis).as_task().await
+}
+
 /// Waits for a C# task to complete, with as few IL2CPP calls as possible: one
 /// to see whether it is already done, one to be told when it is, and none for
 /// the polls in between.
@@ -149,39 +134,17 @@ impl Completion {
     fn poll(&mut self, mut task: NonNullGc<Task>, cx: &mut Context<'_>) -> Poll<Result<()>> {
         if let Some(signal) = &self.0 {
             ready!(signal.poll(cx));
-        } else if !task.get_IsCompleted().map_err(Error::from)? {
+        } else if !task.get_IsCompleted()? {
             let signal = Arc::new(Signal::default());
             // Also signals if the task has completed since the check above.
-            signal_on_completion(task, Arc::clone(&signal))?;
+            raw::safe::task_on_completed(task, signal.finisher())?;
             ready!(self.0.insert(signal).poll(cx));
         }
 
-        if !task.get_IsCompletedSuccessfully().map_err(Error::from)? {
+        if !task.get_IsCompletedSuccessfully()? {
             // Like C#'s `await`, this throws the exception of a failed task.
-            let result = task.GetAwaiter().and_then(|mut awaiter| awaiter.GetResult());
-            result.map_err(Error::from)?;
+            task.GetAwaiter()?.GetResult()?;
         }
         Poll::Ready(Ok(()))
     }
-}
-
-/// Asks C# to set `signal` when `task` completes, on whichever thread
-/// completes it.
-fn signal_on_completion(task: NonNullGc<Task>, signal: Arc<Signal>) -> Result<()> {
-    // SAFETY, for both: the shim passes the pointer from `Arc::into_raw`, and
-    // calls `drop_signal` once, last.
-    // C# calls this when the task completes. It wakes the Rust task.
-    unsafe extern "C" fn complete(signal: *const Signal) {
-        unsafe { &*signal }.finish();
-    }
-    // Frees C#'s share of the signal, once it no longer needs the callback.
-    unsafe extern "C" fn drop_signal(signal: *const Signal) {
-        drop(unsafe { Arc::from_raw(signal) });
-    }
-    let continuation = raw::LapizTaskContinuation {
-        invoke: Some(complete),
-        user_data: Arc::into_raw(signal),
-        drop: Some(drop_signal),
-    };
-    raw::safe::task_on_completed(task, continuation)
 }
