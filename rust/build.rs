@@ -44,17 +44,16 @@ fn generate_bindings(header: &Path, out: &Path, is_android: bool) -> Result<(), 
     let mut builder = bindgen::Builder::default()
         .generate_cstr(true)
         .header(header.to_str().ok_or("non-UTF-8 header path")?)
-        .allowlist_function("lapiz_.*|AutoRegister")
+        .allowlist_function("lapiz_.*")
         .allowlist_type("Lapiz.*|Il2Cpp.*")
         .allowlist_var("LAPIZ_.*")
-        // il2cpp types come from libil2cpp and Zenject types from
-        // crate::zenject, instead of opaque bindgen structs.
+        // il2cpp types come from libil2cpp and game types from bs_cordl, instead of opaque bindgen structs.
         .blocklist_type(
             "Il2CppClass|Il2CppObject|Il2CppArray|Il2CppReflectionType|MethodInfo\
              |LapizDiContainer|LapizSceneDecoratorContext|LapizInjectContext|LapizFromBinder\
              |LapizScopeConcreteIdArgConditionCopyNonLazyBinder\
              |LapizNameTransformScopeConcreteIdArgConditionCopyNonLazyBinder\
-             |LapizGameObjectCreationParameters\
+             |LapizGameObjectCreationParameters|LapizTransform|LapizSaberModelController\
              |LapizInstallFn|LapizMutateFn|LapizInstantiatedFn|LapizSaberFactoryFn|LapizRedecorateFn",
         )
         .raw_line("pub use ::libil2cpp::{Il2CppClass, Il2CppObject, Il2CppReflectionType, MethodInfo};")
@@ -69,6 +68,8 @@ fn generate_bindings(header: &Path, out: &Path, is_android: bool) -> Result<(), 
              LapizNameTransformScopeConcreteIdArgConditionCopyNonLazyBinder, \
              GameObjectCreationParameters as LapizGameObjectCreationParameters};",
         )
+        .raw_line("pub use ::bs_cordl::UnityEngine::Transform as LapizTransform;")
+        .raw_line("pub use ::bs_cordl::GlobalNamespace::SaberModelController as LapizSaberModelController;")
         // Rust values that the shim only passes back, so that both sides use
         // typed pointers instead of void*.
         .raw_line(

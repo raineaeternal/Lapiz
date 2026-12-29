@@ -55,7 +55,7 @@ fn install() -> Result<()> {
 }
 
 /// Runs when the menu shows the details of a level the player owns.
-#[affinity_hook("", "StandardLevelDetailViewController", "ShowOwnedContent", mod_id = &MOD_INFO.id)]
+#[affinity_hook(StandardLevelDetailViewController::ShowOwnedContent, mod_id = &MOD_INFO.id)]
 fn show_level(this: &mut StandardLevelDetailViewController) {
     show_level.original(this);
     if let Err(e) = start(this) {

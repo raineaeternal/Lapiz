@@ -5,7 +5,6 @@
 #include <exception>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -13,7 +12,6 @@
 
 #include "custom-types/coroutine.hpp"
 #include "custom-types/delegate.hpp"
-#include "custom-types/register.hpp"
 #include "System/Action.hpp"
 #include "System/Collections/IEnumerator.hpp"
 #include "System/Object.hpp"
@@ -131,13 +129,6 @@ ZenjectorCallback install_fn(LapizInstallCallback cb) {
     return [owned = own(cb)](::Zenject::DiContainer* container) {
         owned->cb.invoke(owned->cb.user_data, reinterpret_cast<LapizDiContainer*>(container));
     };
-}
-
-// Creates the il2cpp classes behind MainThreadExecutor and MakeDelegate, which
-// are null until then.
-void register_custom_types() {
-    static std::once_flag once;
-    std::call_once(once, [] { custom_types::Register::AutoRegister(); });
 }
 
 std::string_view view(char const* data, size_t len) {
@@ -530,25 +521,24 @@ Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot) {
 
 // ---- async ------------------------------------------------------------------
 
-LapizMainThreadExecutor* lapiz_executor_install(LapizDiContainer* container) {
+LapizMainThreadExecutor* lapiz_executor_shared(LapizDiContainer* container) {
     return guarded<LapizMainThreadExecutor*>(nullptr, [&]() -> LapizMainThreadExecutor* {
         if (!require(container, "container")) return nullptr;
-        register_custom_types();
-        return as<LapizMainThreadExecutor>(MainThreadExecutor::Install(as<::Zenject::DiContainer>(container)));
+        return as<LapizMainThreadExecutor>(MainThreadExecutor::Shared(as<::Zenject::DiContainer>(container)));
     });
 }
 
-LapizMainThreadExecutor* lapiz_executor_resolve(LapizDiContainer* container) {
+LapizMainThreadExecutor* lapiz_executor_scoped(LapizDiContainer* container, const char* mod_id,
+                                               size_t mod_id_len) {
     return guarded<LapizMainThreadExecutor*>(nullptr, [&]() -> LapizMainThreadExecutor* {
         if (!require(container, "container")) return nullptr;
-        register_custom_types();
-        return as<LapizMainThreadExecutor>(MainThreadExecutor::Resolve(as<::Zenject::DiContainer>(container)));
+        return as<LapizMainThreadExecutor>(
+            MainThreadExecutor::Scoped(as<::Zenject::DiContainer>(container), view(mod_id, mod_id_len)));
     });
 }
 
 const Il2CppClass* lapiz_executor_class(void) {
     return guarded<const Il2CppClass*>(nullptr, [] {
-        register_custom_types();
         return i2c::class_of<MainThreadExecutor*>();
     });
 }
@@ -583,7 +573,6 @@ bool lapiz_task_on_completed(LapizTask* task, LapizTaskContinuation continuation
     return guarded(false, [&] {
         std::function<void()> resume = [owned = own(continuation)] { owned->cb.invoke(owned->cb.user_data); };
         if (!require(task, "task")) return false;
-        register_custom_types();
         // What `await task.ConfigureAwait(false)` does: resume on any thread,
         // without capturing the caller's context.
         System::Runtime::CompilerServices::TaskAwaiter::OnCompletedInternal(

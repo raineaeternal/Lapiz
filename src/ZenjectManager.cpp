@@ -7,7 +7,12 @@
 #include "zenject/internal/InstallSet.hpp"
 #include "Zenject/SceneDecoratorContext.hpp"
 
+#include "utilities/MainThreadExecutor.hpp"
+#include "zenject/Location.hpp"
+
 #include "scotland2/modloader.h"
+
+#include <algorithm>
 
 namespace Lapiz::Zenject {
     static ZenjectManager instance;
@@ -34,6 +39,13 @@ namespace Lapiz::Zenject {
 
         std::set<UnityEngine::MonoBehaviour*> injectableList;
         bool isDecorator = i2c::is_convertible_from(&i2c::class_of<::Zenject::SceneDecoratorContext*>()->byval_arg, &mainContext->klass->byval_arg, false);
+
+        // Mods install in no fixed order, and any of them may need the executor.
+        auto appInstallers = InstallerForLocation(Location::App);
+        for (auto& binding : *installerBindings.get()) {
+            if (std::find(appInstallers.begin(), appInstallers.end(), binding->InstallerType) != appInstallers.end())
+                Utilities::MainThreadExecutor::InstallShared(binding->Context->Container);
+        }
 
         for (auto zenjector : _zenjectors) {
             if (isDecorator) {

@@ -59,9 +59,9 @@ fn install() -> Result {
     // The App container lives as long as the game, and so do its tasks. The
     // callback owns the Tokio runtime, which keeps that running too.
     zenjector.install(Location::APP, move |container| {
-        let main = match UnityExecutor::install(container) {
+        let main = match UnityExecutor::resolve(container) {
             Ok(main) => main,
-            Err(e) => return error!("binding the executor failed: {e}"),
+            Err(e) => return error!("finding the executor failed: {e}"),
         };
 
         main.spawn(log_errors(measure_data_folder(tokio.handle().clone())));
@@ -69,11 +69,6 @@ fn install() -> Result {
     })?;
 
     zenjector.install(Location::MENU, |container| {
-        // Finds the App container's executor, or binds one here if there is
-        // none, so that the hook can inject it.
-        if let Err(e) = UnityExecutor::install(container) {
-            return error!("binding the executor failed: {e}");
-        }
         if let Err(e) = show_level.install(container) {
             error!("binding the hook failed: {e}");
         }
@@ -135,7 +130,7 @@ async fn watch_frame_rate(main: UnityExecutor) -> Result {
 }
 
 /// Runs when the menu shows the details of a level the player owns.
-#[affinity_hook("", "StandardLevelDetailViewController", "ShowOwnedContent", mod_id = &MOD_INFO.id)]
+#[affinity_hook(StandardLevelDetailViewController::ShowOwnedContent, mod_id = &MOD_INFO.id)]
 #[inject(MainThreadExecutor)]
 fn show_level(this: &mut StandardLevelDetailViewController) {
     show_level.original(this);

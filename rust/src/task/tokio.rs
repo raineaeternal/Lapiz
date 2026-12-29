@@ -50,7 +50,7 @@ impl TokioBuilderExt for Builder {
 /// // The callback lives as long as the game, and so does the runtime it owns.
 /// let mod_info = ModInfo::new("my-mod".into(), "0.1.0".into(), 0);
 /// Zenjector::get(&mod_info)?.install(Location::APP, move |container| {
-///     let main = UnityExecutor::install(container).expect("no main-thread executor");
+///     let main = UnityExecutor::resolve(container).expect("no main-thread executor");
 ///
 ///     // From the main thread to Tokio and back.
 ///     let sum = tokio.spawn(async { 40 + 2 });

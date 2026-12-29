@@ -1,10 +1,11 @@
 use std::{
     fmt::{self, Display, Formatter},
     hash::{Hash, Hasher},
+    ptr::NonNull,
 };
 
 use bs_cordl::System::Exception;
-use libil2cpp::SafePtr;
+use libil2cpp::{Gc, Il2CppException, NonNullGc, SafePtr};
 
 use crate::lapiz_raw;
 
@@ -59,6 +60,20 @@ impl Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// With the exception's message, and the exception itself.
+impl From<Gc<Il2CppException>> for Error {
+    fn from(e: Gc<Il2CppException>) -> Self {
+        let Some(exception) = e.as_nonnull() else {
+            return Self::new("the C# exception is null");
+        };
+        // Root it first: making the message calls C#, which may run the GC. It is the
+        // same class, by libil2cpp's name.
+        let object = NonNullGc::from(NonNull::from(exception).cast::<Exception>());
+        let rooted = SafePtr::new(object);
+        Self::new_exception(exception.to_string(), rooted)
+    }
+}
 
 /// Only the message: equal errors have equal messages.
 impl Hash for Error {

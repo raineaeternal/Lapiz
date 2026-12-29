@@ -27,8 +27,7 @@ use crate::{Result, lapiz_raw as raw, signal::Signal};
 ///
 /// On another runtime this works too, but the frame does not wait for it.
 ///
-/// Fails if no mod has ever [installed](super::UnityExecutor::install) an
-/// executor, which is what sets this up. The first wait may take a frame longer.
+/// Fails before the game has its App container, or if Lapiz could not add its steps.
 /// In a coroutine, use
 /// [`coroutine::wait_for_end_of_frame`](crate::coroutine::wait_for_end_of_frame).
 pub async fn wait_for_end_of_frame() -> Result<()> {

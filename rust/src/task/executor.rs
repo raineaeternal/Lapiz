@@ -1,7 +1,7 @@
 //! The main-thread executor: a run queue owned by a Zenject container, which
 //! empties it once per frame.
 //!
-//! The queue is in `liblapiz.so`, and all mods share it. Lapiz sees each task only as
+//! The queue is in `liblapiz.so`, and mods can share it. Lapiz sees each task only as
 //! a [`raw::LapizRunnable`], so mods need not agree on a Rust version.
 
 use std::{
@@ -17,43 +17,40 @@ use async_task::{FallibleTask, Runnable};
 use libil2cpp::{Il2CppObject, NonNullGc, unsafe_impl_reference_type};
 
 use crate::{
-    Error, Result,
+    Error, ModInfo, Result,
     lapiz_raw as raw,
     zenject::DiContainer,
 };
 
-/// Runs futures on the Unity main thread, for as long as the Zenject container
-/// it was installed into lives.
+/// Runs futures on the Unity main thread, for as long as its Zenject container lives.
 ///
-/// All mods share one executor per container. This is a handle to it, which any
-/// thread may use and clone.
-/// Get one from [`install`](Self::install), from [`resolve`](Self::resolve), or
-/// by injecting a [`MainThreadExecutor`] into an affinity hook.
-/// 
-/// Note that while technically this only runs if the installed container is alive, in practice the container lives as long as the game, so this executor does too.
-/// Except in a soft shutdown, where the container is disposed and the executor stops running tasks. In that case, any tasks that are still running will be cancelled.
-/// 
+/// Lapiz has one in the App container, which all mods share: get it with
+/// [`resolve`](Self::resolve), or by injecting a [`MainThreadExecutor`] into an
+/// affinity hook. For work that must end with a scene, make one with
+/// [`scoped`](Self::scoped).
+///
+/// This is a handle, which any thread may use and clone.
+///
+/// When the container is disposed, unfinished tasks are cancelled: at once if they are
+/// ready to run, otherwise when they next wake. The App container lives as long as the
+/// game, except in a soft restart.
+///
 /// TODO: make a global executor that runs tasks outside of Zenject containers, so that tasks can run even after the container is disposed. This would be useful for tasks that need to finish even during a soft shutdown, such as saving data or cleaning up resources.
 #[derive(Debug, Clone)]
 pub struct UnityExecutor(Arc<Queue>);
 
 impl UnityExecutor {
-    /// Binds an executor into `container`. Call this from a
-    /// [`Zenjector::install`](crate::Zenjector::install) callback.
-    ///
-    /// If `container` or a parent of it already has one, from this mod or another,
-    /// that one is returned instead.
-    ///
-    /// When the container is disposed, unfinished tasks are cancelled: at once
-    /// if they are ready to run, otherwise when they next wake.
-    pub fn install(container: &mut DiContainer) -> Result<Self> {
-        Self::of(raw::safe::executor_install(container.into())?)
+    /// The executor that all mods share. `container` is the App container or a child of
+    /// it, so any container that [`Zenjector::install`](crate::Zenjector::install) gives.
+    pub fn resolve(container: &mut DiContainer) -> Result<Self> {
+        Self::of(raw::safe::executor_shared(container.into())?)
     }
 
-    /// The executor in `container` or its closest parent that has one.
-    pub fn resolve(container: &mut DiContainer) -> Result<Option<Self>> {
-        let object = raw::safe::executor_resolve(container.into())?;
-        object.map(Self::of).transpose()
+    /// This mod's own executor in exactly this container, which cancels its tasks when
+    /// the container is disposed. The first call binds it, so call this from a
+    /// [`Zenjector::install`](crate::Zenjector::install) callback.
+    pub fn scoped(container: &mut DiContainer, mod_info: &ModInfo) -> Result<Self> {
+        Self::of(raw::safe::executor_scoped(container.into(), &mod_info.id)?)
     }
 
     /// Starts `future` on the main thread. It is first polled on the next frame.
@@ -81,17 +78,13 @@ impl UnityExecutor {
     }
 }
 
-/// The il2cpp object that an [`UnityExecutor`] is bound as. Inject it to use the
-/// executor in an affinity hook:
+/// The il2cpp object behind an [`UnityExecutor`]. Inject it to use the shared executor
+/// in an affinity hook:
 ///
 /// ```no_run
-/// # use lapiz_rs::libil2cpp::{Il2CppObject, unsafe_impl_reference_type};
-/// # #[repr(C)]
-/// # pub struct PauseController { object: Il2CppObject }
-/// # unsafe_impl_reference_type!(in lapiz_rs::libil2cpp for PauseController.object => PauseController);
-/// use lapiz_rs::{affinity_hook, task::MainThreadExecutor};
+/// use lapiz_rs::{affinity_hook, bs_cordl::GlobalNamespace::PauseController, task::MainThreadExecutor};
 ///
-/// #[affinity_hook("", "PauseController", "Pause")]
+/// #[affinity_hook(PauseController::Pause)]
 /// #[inject(MainThreadExecutor)]
 /// fn pause(this: &mut PauseController) {
 ///     pause.injected().executor().spawn(async { /* ... */ });
@@ -150,7 +143,6 @@ impl<T> Drop for JoinHandle<T> {
     }
 }
 
-// Asks Lapiz for the class, which also registers it if that has not happened yet.
 unsafe_impl_reference_type!(in ::libil2cpp for MainThreadExecutor.object => Lapiz.Utilities.MainThreadExecutor {
     raw::safe::executor_class().unwrap_or_else(|e| panic!("Lapiz.Utilities.MainThreadExecutor: {e}"))
 });

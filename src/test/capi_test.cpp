@@ -93,26 +93,38 @@ namespace {
     }
     void ExecutorDropped(void*) { LOG_FAIL("the executor dropped pushed work"); }
 
-    std::atomic_bool executorTested = false;
-    void InstallExecutor(LapizInstallFn*, LapizDiContainer* container) {
-        if (executorTested.exchange(true)) return;
-        auto first = lapiz_executor_install(container);
-        // A second mod does the same, and must get the first one's executor.
-        auto second = lapiz_executor_install(container);
-        if (!first || first != second || first != lapiz_executor_resolve(container)) {
-            LOG_FAIL("mods do not share the executor: {} and {}", fmt::ptr(first), fmt::ptr(second));
+    std::atomic_bool executorsTested = false;
+    void UseExecutors(LapizInstallFn*, LapizDiContainer* container) {
+        if (executorsTested.exchange(true)) return;
+        // Lapiz binds it, so it is there without any mod's help.
+        auto shared = lapiz_executor_shared(container);
+        if (!shared || shared != lapiz_executor_shared(container)) {
+            LOG_FAIL("no shared executor: {}", lapiz_last_error() ? lapiz_last_error() : "it changed");
             return;
         }
-        LOG_OK("mods share the executor");
-        auto queue = lapiz_executor_queue(first);
-        lapiz_task_queue_push(queue, {.run = ExecutorRan, .drop = ExecutorDropped, .user_data = nullptr});
-        // What was pushed still runs.
-        lapiz_task_queue_free(queue);
+        LOG_OK("Lapiz has a shared executor");
+
+        auto scoped = lapiz_executor_scoped(container, modId.data(), modId.size());
+        auto other = lapiz_executor_scoped(container, "other-mod", 9);
+        if (!scoped || !other || scoped == shared || scoped == other ||
+            scoped != lapiz_executor_scoped(container, modId.data(), modId.size()) ||
+            shared != lapiz_executor_shared(container)) {
+            LOG_FAIL("scoped executors are not separate for each mod");
+            return;
+        }
+        LOG_OK("each mod has its own scoped executor");
+
+        for (auto executor : {shared, scoped}) {
+            auto queue = lapiz_executor_queue(executor);
+            lapiz_task_queue_push(queue, {.run = ExecutorRan, .drop = ExecutorDropped, .user_data = nullptr});
+            // What was pushed still runs.
+            lapiz_task_queue_free(queue);
+        }
     }
 }
 
 TEST(capi_executor) {
-    LapizInstallCallback callback{.invoke = InstallExecutor, .user_data = nullptr, .drop = nullptr};
+    LapizInstallCallback callback{.invoke = UseExecutors, .user_data = nullptr, .drop = nullptr};
     if (!lapiz_zenjector_install(GetZenjector(), LAPIZ_LOCATION_MENU, callback)) {
         LOG_FAIL("lapiz_zenjector_install failed: {}", lapiz_last_error());
     }

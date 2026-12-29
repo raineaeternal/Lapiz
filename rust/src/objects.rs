@@ -2,6 +2,7 @@
 
 use std::ptr::NonNull;
 
+use bs_cordl::UnityEngine::Transform;
 use libil2cpp::{Gc, Il2CppObject, RefType, Type};
 
 use crate::{
@@ -18,16 +19,10 @@ use crate::{
 pub struct ObjectStateContainer(NonNull<raw::LapizObjectStateContainer>);
 
 impl ObjectStateContainer {
-    /// Snapshots every descendant of `main_parent`, a `UnityEngine.Transform`.
-    ///
-    /// Fails if `T` is not a `Transform` or the Unity object was destroyed.
-    ///
-    /// # Panics
-    /// If `T`'s class cannot be found.
-    pub fn new<T: RefType>(main_parent: &mut T) -> Result<Self> {
-        class::require_subclass::<T>("UnityEngine", "Transform")?;
-        let transform = raw::safe::handle_mut::<_, raw::LapizTransform>(main_parent);
-        raw::safe::object_state_container_new(transform).map(Self)
+    /// Snapshots every descendant of `main_parent`. Fails if the Unity object was
+    /// destroyed.
+    pub fn new(main_parent: &mut Transform) -> Result<Self> {
+        raw::safe::object_state_container_new(main_parent.into()).map(Self)
     }
 
     /// Restores every snapshotted object that still exists.

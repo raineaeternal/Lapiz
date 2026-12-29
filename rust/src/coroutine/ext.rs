@@ -1,6 +1,6 @@
 //! [`CoroutineExt`], and the types it accepts.
 
-use std::{marker::PhantomData, ops::Deref};
+use std::ops::Deref;
 
 use bs_cordl::{System::Collections::IEnumerator, UnityEngine::YieldInstruction};
 use libil2cpp::{Gc, Il2CppObject, NonNullGc, RefType, SafePtr};
@@ -64,17 +64,11 @@ pub trait CoroutineExt<Via> {
 )]
 pub trait Yieldable<Via>: RefType {}
 
-/// [`Yieldable`] because it is `YieldInstruction` or `IEnumerator` itself.
-#[derive(Debug)]
-pub enum Itself {}
-
 /// [`Yieldable`] because it implements `IEnumerator`.
 #[derive(Debug)]
 pub enum Enumerator {}
 
-/// [`Yieldable`] because its parent class is, by way of `Via`.
-#[derive(Debug)]
-pub struct Parent<Via>(PhantomData<Via>);
+pub use crate::class::{Itself, Parent};
 
 impl Yieldable<Itself> for YieldInstruction {}
 impl Yieldable<Itself> for IEnumerator {}

@@ -3,7 +3,8 @@ use std::ptr::NonNull;
 use libil2cpp::{Il2CppArray, Il2CppObject, NonNullGc, RefType, Type};
 
 use crate::{
-    Location, ModInfo, Result, callback, class,
+    Location, ModInfo, Result, callback,
+    class::{self, Installer},
     lapiz_raw as raw,
     zenject::{DiContainer, SceneDecoratorContext},
 };
@@ -48,16 +49,13 @@ impl Zenjector {
     /// Calls `install` with the container whenever the installer `TBase`
     /// installs its bindings: Lapiz's `Install<TBaseInstaller>(callback)`.
     ///
-    /// Fails if `TBase` is not a `Zenject.IInstaller`.
-    ///
     /// # Panics
     /// If `TBase`'s class cannot be found.
-    pub fn install_with<TBase, F>(self, install: F) -> Result<()>
+    pub fn install_with<TBase, Via>(self, install: impl Fn(&mut DiContainer) + Send + Sync + 'static) -> Result<()>
     where
-        TBase: Type,
-        F: Fn(&mut DiContainer) + Send + Sync + 'static,
+        TBase: Type + Installer<Via>,
     {
-        let base = class::installer::<TBase>()?;
+        let base = class::ptr_of::<TBase>();
         raw::safe::zenjector_install_with(self.0, base, callback::install(install))
     }
 
@@ -67,16 +65,14 @@ impl Zenjector {
     /// `parameters`, if given, replaces Zenject's constructor injection for the
     /// installer, which then cannot be a `MonoInstaller`.
     ///
-    /// Fails if `T` is not a `Zenject.IInstaller`.
-    ///
     /// # Panics
     /// If `T`'s class cannot be found.
-    pub fn install_installer<T: Type>(
+    pub fn install_installer<T: Type + Installer<Via>, Via>(
         self,
         location: Location,
         parameters: Option<&mut Il2CppArray<Il2CppObject>>,
     ) -> Result<()> {
-        let installer = class::installer::<T>()?;
+        let installer = class::ptr_of::<T>();
         raw::safe::zenjector_install_installer(
             self.0,
             installer,
@@ -89,16 +85,14 @@ impl Zenjector {
     /// `Install<T, TBase>(parameters)`. See [`install_installer`](Self::install_installer)
     /// for `parameters`.
     ///
-    /// Fails if `T` or `TBase` is not a `Zenject.IInstaller`.
-    ///
     /// # Panics
     /// If either class cannot be found.
-    pub fn install_installer_with<T: Type, TBase: Type>(
+    pub fn install_installer_with<T: Type + Installer<Via>, TBase: Type + Installer<ViaBase>, Via, ViaBase>(
         self,
         parameters: Option<&mut Il2CppArray<Il2CppObject>>,
     ) -> Result<()> {
-        let installer = class::installer::<T>()?;
-        let base = class::installer::<TBase>()?;
+        let installer = class::ptr_of::<T>();
+        let base = class::ptr_of::<TBase>();
         raw::safe::zenjector_install_installer_with(self.0, installer, base, params(parameters))
     }
 
@@ -129,12 +123,4 @@ impl Zenjector {
     pub fn expose<T: Type>(self, contract: &str) -> Result<()> {
         raw::safe::zenjector_expose(self.0, class::ptr_of::<T>(), contract)
     }
-}
-
-/// Registers every pending Lapiz attribute registration:
-/// `Lapiz::Attributes::AutoRegister`.
-///
-/// This symbol comes straight from liblapiz.so; the shim is not involved.
-pub fn auto_register() {
-    raw::safe::auto_register()
 }

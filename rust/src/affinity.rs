@@ -8,18 +8,10 @@
 //! them from a [`Zenjector::install`](crate::Zenjector::install) callback:
 //!
 //! ```no_run
-//! use lapiz_rs::libil2cpp::{Il2CppObject, unsafe_impl_reference_type};
-//! use lapiz_rs::{ModInfo, Location, Zenjector, affinity_hook};
+//! use lapiz_rs::bs_cordl::GlobalNamespace::{GameplayCoreSceneSetupData, PauseController};
+//! use lapiz_rs::{Location, ModInfo, Zenjector, affinity_hook};
 //!
-//! #[repr(C)]
-//! pub struct PauseController { object: Il2CppObject }
-//! unsafe_impl_reference_type!(in lapiz_rs::libil2cpp for PauseController.object => PauseController);
-//!
-//! #[repr(C)]
-//! pub struct GameplayCoreSceneSetupData { object: Il2CppObject }
-//! unsafe_impl_reference_type!(in lapiz_rs::libil2cpp for GameplayCoreSceneSetupData.object => GameplayCoreSceneSetupData);
-//!
-//! #[affinity_hook("", "PauseController", "Pause", after = "other-mod")]
+//! #[affinity_hook(PauseController::Pause, after = "other-mod")]
 //! #[inject(GameplayCoreSceneSetupData)] // optional
 //! fn pause(this: &mut PauseController) {
 //!     let _setup = pause.injected();
@@ -36,7 +28,20 @@
 //! ```
 //!
 //! Hooks use the C# signature, with `this` first for instance methods.
-//! `install` checks it against the target method.
+//! With a path as the target, the types are checked against `bs_cordl`'s when the
+//! mod compiles:
+//!
+//! ```compile_fail,E0277
+//! use lapiz_rs::{affinity_hook, bs_cordl::GlobalNamespace::PauseController};
+//!
+//! #[affinity_hook(PauseController::OnApplicationPause)]
+//! fn application_pause(this: &mut PauseController, paused: i32) { // it is a bool
+//!     application_pause.original(this, paused)
+//! }
+//! ```
+//!
+//! `install` then checks them against the game's method, which is the only check
+//! for a target given as strings.
 //!
 //! C# exceptions pass through hooks, for example from the original method to its
 //! caller. A Rust panic that would leave a hook aborts the game.
@@ -282,6 +287,9 @@ pub mod __private {
 
     use libil2cpp::{Il2CppClass, MethodInfo, Parameters, Return, ThisParameter, WrapRaw};
 
+    // The compile-time check of `#[hook(Class::Method)]`.
+    pub use quest_hook::signature;
+
     use super::InjectedSlot;
     use crate::{Error, Result};
 
@@ -433,6 +441,72 @@ mod tests {
     fn instance_method(this: &mut Il2CppObject, value: bool) -> bool {
         let _ = this;
         value
+    }
+
+    /// Methods with signatures like those of `bs_cordl`.
+    #[allow(non_snake_case, unused_variables)]
+    mod game {
+        use libil2cpp::{ByRefMut, Gc, Il2CppObject, Il2CppString, NonNullGc, Result, Void};
+
+        use crate::affinity_hook;
+
+        trait Bindings {
+            fn Find_String0(&mut self, name: Gc<Il2CppString>, index: i32, found: ByRefMut<i32>) -> Result<Gc<Il2CppObject>>;
+            fn Current(&mut self) -> Result<i32>;
+            fn Count(name: Gc<Il2CppString>) -> Result<Void>;
+        }
+        impl Bindings for Il2CppObject {
+            fn Find_String0(&mut self, name: Gc<Il2CppString>, index: i32, found: ByRefMut<i32>) -> Result<Gc<Il2CppObject>> {
+                unimplemented!()
+            }
+            fn Current(&mut self) -> Result<i32> {
+                unimplemented!()
+            }
+            fn Count(name: Gc<Il2CppString>) -> Result<Void> {
+                unimplemented!()
+            }
+        }
+
+        #[affinity_hook(Il2CppObject::Find_String0, method = "Find")]
+        fn same_types(this: &mut Il2CppObject, name: Gc<Il2CppString>, index: i32, found: ByRefMut<i32>) -> Gc<Il2CppObject> {
+            same_types.original(this, name, index, found)
+        }
+
+        // Every way to write a reference is the same C# type.
+        #[affinity_hook(Il2CppObject::Find_String0, method = "Find")]
+        fn other_references(
+            #[this] object: Option<&mut Il2CppObject>,
+            name: &mut Il2CppString,
+            index: i32,
+            found: ByRefMut<i32>,
+        ) -> NonNullGc<Il2CppObject> {
+            other_references.original(object, name, index, found)
+        }
+
+        #[affinity_hook(Il2CppObject::Find_String0, method = "Find")]
+        fn untyped(
+            this: &mut Il2CppObject,
+            #[untyped] name: Gc<Il2CppObject>,
+            index: i32,
+            found: ByRefMut<i32>,
+        ) -> Gc<Il2CppObject> {
+            untyped.original(this, name, index, found)
+        }
+
+        #[affinity_hook(Il2CppObject::Current, untyped_return)]
+        fn untyped_return(this: &mut Il2CppObject) -> ByRefMut<i32> {
+            untyped_return.original(this)
+        }
+
+        #[affinity_hook(Il2CppObject::Count)]
+        fn static_method(name: Gc<Il2CppString>) {
+            static_method.original(name)
+        }
+
+        #[affinity_hook(Il2CppObject::NotInRust, unchecked)]
+        fn unchecked(this: &mut Il2CppObject, value: f32) {
+            unchecked.original(this, value)
+        }
     }
 
     extern "C-unwind" fn double(x: i32, _method: *const MethodInfo) -> i32 {

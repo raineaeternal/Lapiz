@@ -10,8 +10,7 @@
 //!   parameter, these take a [`libil2cpp::Type`] from quest-hook-rs, and
 //!   Lapiz's compile-time type constraints become runtime checks that return
 //!   [`Error`].
-//! * [`zenject`]: the Zenject types Lapiz hands to callbacks, as libil2cpp
-//!   reference types.
+//! * [`zenject`]: the Zenject types Lapiz hands to callbacks, from [`bs_cordl`].
 //! * [`affinity`] and [`#[affinity_hook]`](affinity_hook): hooks that install
 //!   and uninstall with a Zenject container.
 //! * [`task`]: async Rust on the Unity main thread, and C# `Task`s as futures
@@ -20,8 +19,7 @@
 //! * [`exception`]: which errors C# tasks and coroutines can pass on.
 //!
 //! `task`, `coroutine` and `exception` are behind the `async` feature, which
-//! is on by default. Core only uses `System.Exception` from `bs_cordl`; the
-//! `async` feature enables the C# types its modules need.
+//! is on by default.
 //!
 //! ```no_run
 //! use lapiz_rs::{Location, ModInfo, Zenjector};
@@ -54,7 +52,7 @@ pub mod lapiz_raw;
 
 pub mod affinity;
 mod callback;
-mod class;
+pub mod class;
 #[cfg(feature = "async")]
 pub mod coroutine;
 mod error;
@@ -75,4 +73,4 @@ pub use error::{Error, Result};
 pub use location::Location;
 pub use objects::{ObjectStateContainer, RedecoratorRegistration};
 pub use sabers::SaberModelRegistration;
-pub use zenjector::{Zenjector, auto_register};
+pub use zenjector::Zenjector;

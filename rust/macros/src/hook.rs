@@ -1,7 +1,8 @@
 use proc_macro2::TokenStream;
-use quote::{format_ident, quote};
+use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
+use syn::spanned::Spanned;
 use syn::{
     Attribute, Error, Expr, FnArg, Ident, ItemFn, LitStr, Pat, PatType, Path, ReturnType, Token,
     Type,
@@ -19,6 +20,7 @@ enum Target {
     Method {
         class: Path,
         method: Path,
+        /// The C# name: the path's last segment, unless `method = ...` gives it.
         name: String,
     },
 }
@@ -31,6 +33,22 @@ pub struct HookArgs {
     before: Vec<Expr>,
     after: Vec<Expr>,
     is_final: bool,
+    /// Don't check the signature at compile time.
+    unchecked: bool,
+    /// Don't check the return type at compile time.
+    untyped_return: bool,
+}
+
+/// For options about the compile-time check, on a hook that has none.
+fn needs_path(tokens: impl ToTokens) -> Error {
+    Error::new_spanned(
+        tokens,
+        "this only applies to hooks that target a path, such as `Class::Method`",
+    )
+}
+
+fn has_attr(arg: &PatType, name: &str) -> bool {
+    arg.attrs.iter().any(|a| a.path().is_ident(name))
 }
 
 impl Parse for HookArgs {
@@ -73,7 +91,10 @@ impl Parse for HookArgs {
             before: Vec::new(),
             after: Vec::new(),
             is_final: false,
+            unchecked: false,
+            untyped_return: false,
         };
+        let mut renamed = false;
 
         while !input.is_empty() {
             input.parse::<Token![,]>()?;
@@ -89,7 +110,31 @@ impl Parse for HookArgs {
             }
 
             let key: Ident = input.parse()?;
+            let is_path = matches!(args.target, Target::Method { .. });
+            if key == "unchecked" || key == "untyped_return" {
+                if !is_path {
+                    return Err(needs_path(key));
+                }
+                if key == "unchecked" {
+                    args.unchecked = true;
+                } else {
+                    args.untyped_return = true;
+                }
+                continue;
+            }
             input.parse::<Token![=]>()?;
+            if key == "method" {
+                let value: LitStr = input.parse()?;
+                let Target::Method { name, .. } = &mut args.target else {
+                    return Err(needs_path(key));
+                };
+                if renamed {
+                    return Err(Error::new_spanned(key, "duplicate argument"));
+                }
+                *name = value.value();
+                renamed = true;
+                continue;
+            }
             let value: Expr = input.parse()?;
             let slot = match key.to_string().as_str() {
                 "before" => {
@@ -106,7 +151,7 @@ impl Parse for HookArgs {
                     return Err(Error::new_spanned(
                         &key,
                         format!(
-                            "unknown argument `{other}`; expected `before`, `after`, `final`, `mod_id` or `version`"
+                            "unknown argument `{other}`; expected `before`, `after`, `final`, `mod_id`, `version`, `method`, `unchecked` or `untyped_return`"
                         ),
                     ));
                 }
@@ -156,7 +201,7 @@ fn take_inject(attrs: &mut Vec<Attribute>) -> syn::Result<Option<Type>> {
     }
 }
 
-fn validate(item: &ItemFn) -> syn::Result<()> {
+fn validate(args: &HookArgs, item: &ItemFn) -> syn::Result<()> {
     let sig = &item.sig;
     if let Some(token) = &sig.constness {
         return Err(Error::new_spanned(
@@ -202,6 +247,9 @@ fn validate(item: &ItemFn) -> syn::Result<()> {
                     "`this` must be the first parameter",
                 ));
             }
+            FnArg::Typed(arg) if has_attr(arg, "untyped") && matches!(args.target, Target::Names { .. }) => {
+                return Err(needs_path(arg));
+            }
             FnArg::Typed(_) => {}
         }
     }
@@ -209,7 +257,7 @@ fn validate(item: &ItemFn) -> syn::Result<()> {
 }
 
 fn is_this(arg: &PatType) -> bool {
-    matches!(&*arg.pat, Pat::Ident(pat) if pat.ident == "this")
+    matches!(&*arg.pat, Pat::Ident(pat) if pat.ident == "this") || has_attr(arg, "this")
 }
 
 fn upper_camel(name: &str) -> String {
@@ -227,7 +275,14 @@ fn upper_camel(name: &str) -> String {
 
 pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
     let inject = take_inject(&mut item.attrs)?;
-    validate(&item)?;
+    validate(&args, &item)?;
+    let method_check = method_check(&args, &item);
+    // `#[this]` and `#[untyped]` are only for this macro.
+    for input in &mut item.sig.inputs {
+        if let FnArg::Typed(arg) = input {
+            arg.attrs.retain(|a| !a.path().is_ident("this") && !a.path().is_ident("untyped"));
+        }
+    }
 
     let lapiz = quote!(::lapiz_rs);
     let il2cpp = quote!(::lapiz_rs::libil2cpp);
@@ -310,16 +365,6 @@ pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
             quote!(<#class as #il2cpp::Type>::CLASS_NAME),
             quote!(#name),
         ),
-    };
-    let method_check = match &args.target {
-        Target::Method { method, .. } => {
-            let this = this.iter();
-            Some(quote! {
-                #(#cfgs)*
-                const _: fn(#(#this,)* #(#params,)*) -> #ret = #method;
-            })
-        }
-        Target::Names { .. } => None,
     };
     let this_check = match this {
         Some(ty) => quote!(#ty),
@@ -454,7 +499,72 @@ pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
             }
         }
 
+        #(#cfgs)*
         #method_check
+    })
+}
+
+/// Compares the hook's types with those of the method at compile time, like
+/// quest-hook-rs's `#[hook(Class::Method)]`.
+fn method_check(args: &HookArgs, item: &ItemFn) -> Option<TokenStream> {
+    let Target::Method { method, .. } = &args.target else {
+        return None;
+    };
+    if args.unchecked {
+        return None;
+    }
+    let signature = quote!(::lapiz_rs::affinity::__private::signature);
+
+    let mut types = Vec::new();
+    let mut vars = Vec::new();
+    let mut checks = Vec::new();
+    for (i, input) in item.sig.inputs.iter().enumerate() {
+        let FnArg::Typed(arg) = input else {
+            unreachable!("rejected by validate")
+        };
+        let ty = &arg.ty;
+        // Spanned like the type, so that errors point at it.
+        let var = format_ident!("m{i}", span = ty.span());
+        if !has_attr(arg, "untyped") {
+            let check = if is_this(arg) {
+                quote_spanned!(ty.span()=> check_this)
+            } else {
+                quote_spanned!(ty.span()=> check_parameter)
+            };
+            checks.push(quote_spanned!(ty.span()=> #signature::#check::<_, #ty>(#var);));
+        }
+        types.push(format_ident!("M{i}"));
+        vars.push(var);
+    }
+
+    // Without a `->` there is no type to point at.
+    let (return_ty, return_span) = match &item.sig.output {
+        ReturnType::Default => (quote!(()), item.sig.ident.span()),
+        ReturnType::Type(_, ty) => (quote!(#ty), ty.span()),
+    };
+    let return_var = format_ident!("r", span = return_span);
+    if !args.untyped_return {
+        checks.push(quote_spanned! {return_span=>
+            #signature::check_return::<_, #return_ty>(#return_var);
+        });
+    }
+
+    Some(quote! {
+        #[allow(unused_variables)]
+        const _: fn() = || {
+            use ::std::marker::PhantomData;
+
+            // Infers the types from the method.
+            fn signature<F, #(#types,)* R>(_: F) -> (#(PhantomData<#types>,)* PhantomData<R>)
+            where
+                F: ::std::ops::FnOnce(#(#types),*) -> R,
+            {
+                (#(PhantomData::<#types>,)* PhantomData)
+            }
+
+            let (#(#vars,)* #return_var) = signature(#method);
+            #(#checks)*
+        };
     })
 }
 
@@ -511,6 +621,27 @@ mod tests {
 
         let args = parse(quote::quote!(Pattern::r#match)).unwrap();
         assert!(matches!(&args.target, Target::Method { name, .. } if name == "match"));
+    }
+
+    #[test]
+    fn parses_the_options_of_the_signature_check() {
+        let args = parse(quote::quote!(Scenes::Load_String1, method = "Load", untyped_return, unchecked)).unwrap();
+        assert!(matches!(&args.target, Target::Method { name, .. } if name == "Load"));
+        assert!(args.untyped_return);
+        assert!(args.unchecked);
+
+        assert!(parse(quote::quote!(A::b, method = "c", method = "d")).is_err());
+        // Names have no signature to check against.
+        assert!(parse(quote::quote!("", "C", "M", method = "N")).is_err());
+        assert!(parse(quote::quote!("", "C", "M", unchecked)).is_err());
+        assert!(parse(quote::quote!("", "C", "M", untyped_return)).is_err());
+    }
+
+    #[test]
+    fn untyped_parameters_need_a_path() {
+        let item: syn::ItemFn = syn::parse_quote!(fn hook(#[untyped] value: i32) {});
+        assert!(super::expand(parse(quote::quote!("", "C", "M")).unwrap(), item.clone()).is_err());
+        assert!(super::expand(parse(quote::quote!(C::M)).unwrap(), item).is_ok());
     }
 
     #[test]

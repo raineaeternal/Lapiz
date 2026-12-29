@@ -10,13 +10,30 @@ links = "lapiz"
 [dependencies]
 async-task = { version = "4.7", optional = true }
 atomic-waker = { version = "1.1", optional = true }
-# Core needs only `System.Exception` (for `Error`); `async` enables the rest.
+# The game types in Lapiz's API. `async` enables more.
 bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag = "v4700.3.0", features = [
+    "SaberModelController",
     "System+Exception",
+    "UnityEngine+Transform",
+    "Zenject+DiContainer",
+    "Zenject+FromBinder",
+    "Zenject+GameObjectCreationParameters",
+    "Zenject+IInstaller",
+    "Zenject+InjectContext",
+    "Zenject+NameTransformScopeConcreteIdArgConditionCopyNonLazyBinder",
+    "Zenject+SceneDecoratorContext",
+    "Zenject+ScopeConcreteIdArgConditionCopyNonLazyBinder",
 ] }
 lapiz_rs_macros = { path = "macros", version = "0.1.0" }
 libil2cpp = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", package = "libil2cpp", features = [
     "il2cpp_v39",
+] }
+# For its compile-time check of hook signatures. It needs a backend: `flamingo`,
+# which Lapiz uses too, or `retour` where that does not exist.
+quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", default-features = false, features = [
+    "flamingo",
+    "il2cpp_v39",
+    "retour",
 ] }
 # `ModInfo`. Mods that name the type must write this the same way, without a tag:
 # Cargo treats another one as a different crate.
@@ -39,8 +56,7 @@ default = ["link", "async"]
 link = []
 # `task`, `coroutine` and `exception`: async Rust on the Unity main thread,
 # C# `Task`s as futures, and Unity coroutines as `async fn`s. Enables the C#
-# types those modules need in `bs_cordl`; without it only `System.Exception`
-# (used by `Error`) is generated.
+# types those modules need in `bs_cordl`.
 async = [
     "dep:async-task",
     "dep:atomic-waker",
@@ -72,15 +88,22 @@ quest_build_helper = { git = "https://github.com/QuestPackageManager/quest-hook-
 # on any target. Build the mods with:
 # cargo ndk -t arm64-v8a build --release --examples --features tokio
 [dev-dependencies]
-# Classes used by the examples.
+# Classes used by the examples and the documentation's.
 bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag = "v4700.3.0", features = [
     "BeatmapLevelDataVersion",
     "BeatmapLevelsModel",
+    "BeatmapObjectsInstaller",
+    "CoreGameHUDController",
+    "GameNoteController",
+    "GameplayCoreSceneSetupData",
+    "PauseController",
+    "StandardGameplayInstaller",
     "StandardLevelDetailViewController",
     "System+Threading+CancellationToken",
     "UnityEngine+Application",
     "UnityEngine+Resources",
     "UnityEngine+Time",
+    "UnityEngine+Vector3",
 ] }
 log = "0.4"
 

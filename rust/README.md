@@ -12,7 +12,7 @@ Lapiz's API is C++: its exported functions take `std::function`, `std::string` a
 
 1. **Lapiz's C API**: [`shared/capi/lapiz_c.h`](../shared/capi/lapiz_c.h), implemented in [`src/capi/lapiz_c.cpp`](../src/capi/lapiz_c.cpp) and exported from `liblapiz.so`. It wraps callbacks in `std::function` and catches C++ exceptions, so none cross into Rust.
 2. **`lapiz_rs::lapiz_raw`**: bindgen output for `lapiz_c.h`.
-3. **The crate root**: typed wrappers (`Zenjector`, `Location`, `SaberModelRegistration`, `RedecoratorRegistration`, `ObjectStateContainer`, `extensions`, `affinity`) built on quest-hook-rs's [`libil2cpp`](https://github.com/QuestPackageManager/quest-hook-rs), which the crate re-exports as `lapiz_rs::libil2cpp`. Where Lapiz's C++ API takes a template parameter, the Rust API takes a `libil2cpp::Type`, and Lapiz's compile-time constraints (such as "is a `Zenject.IInstaller`") become runtime checks that return `Err`. The Zenject types Lapiz passes around (`zenject::DiContainer` and friends) are libil2cpp reference types, so you can call their C# methods through libil2cpp.
+3. **The crate root**: typed wrappers (`Zenjector`, `Location`, `SaberModelRegistration`, `RedecoratorRegistration`, `ObjectStateContainer`, `extensions`, `affinity`) built on quest-hook-rs's [`libil2cpp`](https://github.com/QuestPackageManager/quest-hook-rs), which the crate re-exports as `lapiz_rs::libil2cpp`. Where Lapiz's C++ API takes a template parameter, the Rust API takes a `libil2cpp::Type`, and Lapiz's compile-time constraints (such as "is a `Zenject.IInstaller`") are the traits in `class`, checked at compile time too. Game types, such as `zenject::DiContainer`, are those of [`bs_cordl`](https://github.com/QuestPackageManager/bs-cordl-rust), which the crate re-exports too, so you can call their C# methods. Lapiz is a mod that the modloader starts, so your mod has nothing to initialize.
 
 `build.rs` generates the bindings from the header in this repo. When building for Android it also links `liblapiz.so`, which it gets from `qpm2 restore` of the Lapiz version in [`qpm2.json`](qpm2.json). On other targets it only generates bindings, so `cargo check`, `cargo doc` and the unit tests work on a desktop. scotland2_rs, which has `ModInfo`, still runs `qpm2 restore` there, unless `SCOTLAND2_EXTERN_DIR` names an existing `extern`.
 
@@ -72,7 +72,7 @@ extern "C" fn late_load() {
         .unwrap();
 
     // C++: zenjector->Install<MyInstaller*>(Location::Menu);
-    zenjector.install_installer::<MyInstaller>(Location::MENU, None).unwrap();
+    zenjector.install_installer::<MyInstaller, _>(Location::MENU, None).unwrap();
 
     // C++: zenjector->Mutate<SomeView*>("contract", ...);
     zenjector
@@ -83,24 +83,24 @@ extern "C" fn late_load() {
 }
 ```
 
-`MyInstaller` and `SomeView` are your own libil2cpp types, declared with `unsafe_impl_reference_type!`. Saber and redecorator registrations take the container they bind into, so they are created and bound in one call:
+`MyInstaller` and `SomeView` can be `bs_cordl` types, or your own, declared with `unsafe_impl_reference_type!` and a `Deref` to the base class (see `class`). The compiler finds the `_`. Saber and redecorator registrations take the container they bind into, so they are created and bound in one call:
 
 ```rust
 zenjector.install(Location::PLAYER, |container| {
-    SaberModelRegistration::from_type::<MySaberModel>(container, 10).unwrap();
+    SaberModelRegistration::from_type::<MySaberModel, _>(container, 10).unwrap();
 })?;
 ```
 
 ## Async
 
-`task::UnityExecutor` runs futures on the Unity main thread. Install it into a Zenject container, which polls it every frame. All mods share one executor per container, so `install` returns the one that is already there, if any. When the container is disposed, the executor's unfinished tasks are cancelled.
+`task::UnityExecutor` runs futures on the Unity main thread. Lapiz has one in the App container, which all mods share, so there is nothing to install. When its container is disposed, an executor's unfinished tasks are cancelled.
 
 ```rust
 use std::time::Duration;
 use lapiz_rs::{Location, task::{self, UnityExecutor}};
 
 zenjector.install(Location::APP, |container| {
-    let main = UnityExecutor::install(container).expect("no main-thread executor");
+    let main = UnityExecutor::resolve(container).expect("no main-thread executor");
     main.spawn(async {
         task::sleep(Duration::from_secs(2)).await?;
         // Still on the main thread, two seconds later.
@@ -110,15 +110,24 @@ zenjector.install(Location::APP, |container| {
 })?;
 ```
 
-There is no global executor. Clone the handle, call `UnityExecutor::resolve(container)` from this container or a child of it, or inject it into an affinity hook:
+Clone the handle, call `UnityExecutor::resolve(container)` in any container, or inject it into an affinity hook:
 
 ```rust
-#[affinity_hook("", "PauseController", "Pause")]
+#[affinity_hook(PauseController::Pause)]
 #[inject(MainThreadExecutor)]
 fn pause(this: &mut PauseController) {
     pause.injected().executor().spawn(async { /* ... */ });
     pause.original(this)
 }
+```
+
+For work that must end with a scene, `UnityExecutor::scoped(container, &mod_info)` gives your mod its own executor in that container:
+
+```rust
+zenjector.install(Location::GAME_CORE, move |container| {
+    let level = UnityExecutor::scoped(container, &mod_info()).expect("no scoped executor");
+    level.spawn(async { /* cancelled when the level ends */ });
+})?;
 ```
 
 Call `.as_task()` on a C# task to await it. It works on `Task`, `Task<T>`, `ValueTask` and `ValueTask<T>`, and directly on the `Result` that a `bs_cordl` method returns. A failed call, a null task, or a faulted or canceled one gives an `Err` with the C# exception:
@@ -209,7 +218,7 @@ These futures work on any runtime. An executor task can await another runtime's 
 let tokio = task::tokio_builder().worker_threads(2).build()?;
 
 zenjector.install(Location::APP, move |container| {
-    let main = UnityExecutor::install(container).expect("no main-thread executor");
+    let main = UnityExecutor::resolve(container).expect("no main-thread executor");
     tokio.spawn(async move {
         let bytes = download().await;
         main.run(async move { show(bytes) }).await
@@ -228,7 +237,7 @@ Each file in `examples/` is a complete mod that uses scotland2_rs for `setup` an
 
 | Example | Shows |
 | --- | --- |
-| [`zenjector`](examples/zenjector.rs) | Install callbacks at a `Location` and next to a game installer, `expose` and `mutate` on the gameplay HUD, and calling C# methods on the container through libil2cpp |
+| [`zenjector`](examples/zenjector.rs) | Install callbacks at a `Location` and next to a game installer, `expose` and `mutate` on the gameplay HUD, and calling C# methods on the container |
 | [`affinity`](examples/affinity.rs) | Two hooks on `PauseController.Pause` that exist only during a level: one with `#[inject(T)]`, one targeted by path and marked `final` |
 | [`redecorate`](examples/redecorate.rs) | Lapiz's `BasicNoteRegistration` in Rust: shrink every normal note's prefab, passing a `Vector3` to C# |
 | [`async_tasks`](examples/async_tasks.rs) | `async fn`s that switch between the main thread and Tokio at each `.await`, and awaiting one of the game's own `Task<bool>`s from a hook that injects the executor. Also waits for the end of a frame, with and without a coroutine. Needs `--features tokio` |
@@ -246,7 +255,7 @@ Affinity hooks install when their container is ready and uninstall when it is di
 ```rust
 use lapiz_rs::affinity_hook;
 
-#[affinity_hook("", "PauseController", "Pause", after = "other-mod")]
+#[affinity_hook(PauseController::Pause, after = "other-mod")]
 #[inject(GameplayCoreSceneSetupData)] // optional: MAKE_AFFINITY_HOOK_INJECTED
 fn pause(this: &mut PauseController) {
     let setup = pause.injected(); // Gc<GameplayCoreSceneSetupData>
@@ -258,7 +267,8 @@ zenjector.install(Location::GAME_CORE, |container| {
 })?;
 ```
 
-- Target a method by `"Namespace", "Class", "Method"` or by path (`PauseController::Pause`), which is type-checked at compile time.
+- Target a method by path (`PauseController::Pause`), which checks the signature at compile time as quest-hook-rs's `#[hook]` does. `method = "Name"` gives the C# name of an overload or constructor. `#[untyped]`, `untyped_return` and `unchecked` skip parts of the check.
+- Or target it by `"Namespace", "Class", "Method"`, which is only checked when the hook installs.
 - Options: `before = ...`, `after = ...`, `final`, `mod_id = ...` and `version = ...`. `mod_id` and `version` default to the package's.
 - Write the C# signature, `this` first. `install` checks it against the method, like `MAKE_AFFINITY_HOOK_MATCH`. The trailing `MethodInfo*` is handled for you.
 - C# exceptions pass through the hook to its caller, for example from `original`. This needs the `unwind` panic strategy, which is Rust's default. A Rust panic that would leave the hook aborts the game.

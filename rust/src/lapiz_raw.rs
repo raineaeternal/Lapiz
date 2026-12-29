@@ -31,7 +31,7 @@ pub(crate) mod safe {
     };
 
     use super::{
-        AutoRegister, Il2CppArray, Il2CppClass, Il2CppObject, Il2CppReflectionType,
+        Il2CppArray, Il2CppClass, Il2CppObject, Il2CppReflectionType,
         LapizAffinityHook, LapizDiContainer,
         LapizFromBinder, LapizGameObjectCreationParameters, LapizHookHandle,
         LapizInjectedSlot, LapizInstallCallback, LapizInstantiatedCallback, LapizLocation,
@@ -58,8 +58,8 @@ pub(crate) mod safe {
     use super::{
         LapizEnumerator, LapizFrameMoment, LapizIEnumerator, LapizMainThreadExecutor,
         LapizRunnable, LapizTask, LapizTaskContinuation, LapizTaskQueue, lapiz_enumerator_new,
-        lapiz_executor_class, lapiz_executor_install, lapiz_executor_queue,
-        lapiz_executor_resolve, lapiz_frame_wait, lapiz_task_on_completed, lapiz_task_queue_free,
+        lapiz_executor_class, lapiz_executor_queue, lapiz_executor_scoped, lapiz_executor_shared,
+        lapiz_frame_wait, lapiz_task_on_completed, lapiz_task_queue_free,
         lapiz_task_queue_push,
     };
     use libil2cpp::{Gc, NonNullGc};
@@ -71,7 +71,7 @@ pub(crate) mod safe {
         LapizStr { data: value.as_ptr().cast(), len: value.len() }
     }
 
-    /// Casts an object to a class that the shim knows and Rust does not. The
+    /// Casts an object to another class. The
     /// caller must have checked that it is one.
     pub fn handle_mut<T, U>(value: &mut T) -> NonNullGc<U> {
         NonNull::from(value).cast().into()
@@ -79,12 +79,6 @@ pub(crate) mod safe {
 
     fn str_ptr(value: &str) -> (*const c_char, usize) {
         (value.as_ptr().cast(), value.len())
-    }
-
-    #[cfg(feature = "async")]
-    fn has_error() -> bool {
-        // SAFETY: returns NULL or a thread-local C string owned by the shim.
-        !unsafe { lapiz_last_error() }.is_null()
     }
 
     /// Copies Lapiz's error for the last call on this thread.
@@ -110,12 +104,6 @@ pub(crate) mod safe {
 
     fn raw_ptr<T>(object: NonNullGc<T>) -> *mut T {
         NonNull::from(object).as_ptr()
-    }
-
-    /// Registers every pending Lapiz attribute registration.
-    pub fn auto_register() {
-        // SAFETY: the shim's implementation takes no arguments and cannot fail.
-        unsafe { AutoRegister() }
     }
 
     /// Returns the zenjector for a mod, creating it on first use.
@@ -401,29 +389,24 @@ pub(crate) mod safe {
         Gc::new(unsafe { lapiz_injected_slot_get(slot.as_ptr()) })
     }
 
-    /// The executor in `container` or its closest parent. Binds one if there is none.
+    /// The executor that all mods share.
     #[cfg(feature = "async")]
-    pub fn executor_install(
+    pub fn executor_shared(
         container: NonNullGc<LapizDiContainer>,
     ) -> Result<NonNullGc<LapizMainThreadExecutor>> {
         // SAFETY: `container` is non-null.
-        check_ptr(unsafe { lapiz_executor_install(raw_ptr(container)) })
+        check_ptr(unsafe { lapiz_executor_shared(raw_ptr(container)) })
     }
 
-    /// The executor in `container` or its closest parent, if any.
+    /// The executor of `mod_id` in exactly this container. Binds it on first use.
     #[cfg(feature = "async")]
-    pub fn executor_resolve(
+    pub fn executor_scoped(
         container: NonNullGc<LapizDiContainer>,
-    ) -> Result<Option<NonNullGc<LapizMainThreadExecutor>>> {
-        // SAFETY: `container` is non-null.
-        let ptr = unsafe { lapiz_executor_resolve(raw_ptr(container)) };
-        match NonNullGc::new(ptr) {
-            Some(executor) => Ok(Some(executor)),
-            // Lapiz clears its error at the start of the call, so a null
-            // result with no error means "not installed", not a failure.
-            None if !has_error() => Ok(None),
-            None => Err(Error::last()),
-        }
+        mod_id: &str,
+    ) -> Result<NonNullGc<LapizMainThreadExecutor>> {
+        let (mod_id, mod_id_len) = str_ptr(mod_id);
+        // SAFETY: `container` is non-null, and Lapiz copies the string.
+        check_ptr(unsafe { lapiz_executor_scoped(raw_ptr(container), mod_id, mod_id_len) })
     }
 
     /// The class of MainThreadExecutor.

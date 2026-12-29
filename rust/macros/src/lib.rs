@@ -10,7 +10,7 @@ use syn::{ItemFn, parse_macro_input};
 /// Declares an affinity hook (Lapiz's `MAKE_AFFINITY_HOOK`).
 ///
 /// ```ignore
-/// #[affinity_hook("", "PauseController", "Pause", after = "other-mod")]
+/// #[affinity_hook(PauseController::Pause, after = "other-mod")]
 /// #[inject(GameplayCoreSceneSetupData)]
 /// fn log_pause(this: &mut PauseController) {
 ///     let setup = log_pause.injected();
@@ -20,9 +20,9 @@ use syn::{ItemFn, parse_macro_input};
 /// log_pause.install(container)?;
 /// ```
 ///
-/// Target: `"Namespace", "Class", "Method"` (`""` is the global namespace),
-/// or a path like `PauseController::Pause`, which is type-checked at compile
-/// time.
+/// Target: a path like `PauseController::Pause`, such as one from `bs_cordl`,
+/// or `"Namespace", "Class", "Method"` (`""` is the global namespace). Prefer the
+/// path: its signature is checked at compile time.
 ///
 /// Options, all `&str` expressions except `final`:
 ///
@@ -30,7 +30,26 @@ use syn::{ItemFn, parse_macro_input};
 /// * `final`: run closest to the original method.
 /// * `mod_id = ...`, `version = ...`: default to the package name and version.
 ///
-/// Write the C# signature, with `this` first for instance methods. The
+/// # Checking the signature
+///
+/// With a path, it is a compile error to declare another number of parameters, or
+/// a type that stands for a different C# type. This works like quest-hook-rs's
+/// `#[hook]`. `Gc<T>`, `NonNullGc<T>`, `&mut T`, `Option<&mut T>` and `*mut T` are
+/// the same C# type, and a `Result` counts as the type inside it. These only
+/// apply to a path:
+///
+/// * `method = "Name"`: the C# name, if the Rust one differs. `bs_cordl` renames
+///   overloads and constructors:
+///   `#[affinity_hook(Foo::_ctor, method = ".ctor")]`.
+/// * `#[untyped]` on a parameter: don't check its type.
+/// * `untyped_return`: don't check the return type.
+/// * `unchecked`: check nothing. The method does not have to exist in Rust.
+///
+/// `install` always looks for a method that the hook's types can be used for, and
+/// fails if the game has none.
+///
+/// Write the C# signature, with `this` first for instance methods (or
+/// mark the first parameter `#[this]`). The
 /// trailing `MethodInfo*` is handled by the macro.
 ///
 /// A C# exception, such as one thrown by the original method, passes through

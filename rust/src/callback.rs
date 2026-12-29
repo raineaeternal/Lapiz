@@ -111,7 +111,7 @@ where
         let f = unsafe { &*f };
         (f.0)()
     }
-    // The caller has checked that T is a SaberModelController.
+    // The caller requires T to be a SaberModelController.
     let f = move || f().get_pointer_mut().cast();
     LapizSaberModelFactory {
         invoke: Some(invoke),

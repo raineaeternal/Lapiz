@@ -1,8 +1,8 @@
 //! Async Rust on the Unity main thread, and C# `Task`s as Rust futures.
 //!
-//! * [`UnityExecutor`] runs futures on the main thread. It is bound into a Zenject
-//!   container, which polls it every frame and cancels its tasks when disposed.
-//!   Reach it by resolving it from a container, or by injecting a
+//! * [`UnityExecutor`] runs futures on the main thread. A Zenject
+//!   container polls it every frame, and cancels its tasks when disposed. Lapiz has
+//!   one that all mods share: resolve it from a container, or inject a
 //!   [`MainThreadExecutor`] into an affinity hook.
 //! * [`TaskExt::as_task`] turns a C# `Task` or `ValueTask`, with or without a
 //!   result, into a future: `task.as_task().await?`. C# wakes it when the task completes, so it works
@@ -24,7 +24,7 @@
 //!
 //! let mod_info = ModInfo::new("my-mod".into(), "0.1.0".into(), 0);
 //! Zenjector::get(&mod_info)?.install(Location::APP, |container| {
-//!     let main = UnityExecutor::install(container).expect("no main-thread executor");
+//!     let main = UnityExecutor::resolve(container).expect("no main-thread executor");
 //!     main.spawn(async {
 //!         task::sleep(Duration::from_secs(2)).await?;
 //!         // Still on the main thread, two seconds later. With Tokio, prefer

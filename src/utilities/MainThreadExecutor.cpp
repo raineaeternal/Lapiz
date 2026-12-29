@@ -14,6 +14,8 @@
 #include "Zenject/ConcreteIdBinderGeneric_1.hpp"
 #include "Zenject/DiContainer.hpp"
 #include "Zenject/FromBinderNonGeneric.hpp"
+#include "Zenject/IdScopeConcreteIdArgConditionCopyNonLazyBinder.hpp"
+#include "Zenject/InjectSources.hpp"
 #include "Zenject/ScopeConcreteIdArgConditionCopyNonLazyBinder.hpp"
 
 #include "utilities/logging.hpp"
@@ -23,21 +25,6 @@ DEFINE_TYPE(Lapiz::Utilities, MainThreadExecutor);
 namespace Lapiz::Utilities {
 namespace {
     using UnityEngine::LowLevel::PlayerLoopSystem;
-
-    // Stops the GC while C++ stores objects in other objects without the write
-    // barriers that an incremental collection relies on.
-    class GcPause {
-        bool const paused = !i2c::functions::gc_is_disabled();
-
-    public:
-        GcPause() {
-            if (paused) i2c::functions::gc_disable();
-        }
-        GcPause(GcPause const&) = delete;
-        ~GcPause() {
-            if (paused) i2c::functions::gc_enable();
-        }
-    };
 
     bool is_step(PlayerLoopSystem const& system, Il2CppClass const* type) {
         return system.type && i2c::functions::class_from_system_type(
@@ -93,7 +80,7 @@ namespace {
 
     // Why the steps are not in the player loop, or empty if they are.
     std::mutex error_lock;
-    std::string install_error = "waiting for a moment in the frame needs an installed MainThreadExecutor";
+    std::string install_error = "the game has no App container yet, so there are no frames to wait for";
 
     void run_fixed_update() { fixed_update.Run(); }
 
@@ -105,7 +92,6 @@ namespace {
     // Adds what is missing. Takes effect on the next frame. Main thread only.
     void insert_steps() {
         namespace Phases = UnityEngine::PlayerLoop;
-        GcPause pause;
         // A copy, so nothing changes until SetPlayerLoop.
         auto loop = UnityEngine::LowLevel::PlayerLoop::GetCurrentPlayerLoop();
         if (!loop.subSystemList) throw std::runtime_error("the player loop is empty");
@@ -144,17 +130,37 @@ namespace {
 
     void MainThreadExecutor::Dispose() { queue->Close(); }
 
-    MainThreadExecutor* MainThreadExecutor::Resolve(::Zenject::DiContainer* container) {
-        if (!container->HasBinding<MainThreadExecutor*>()) return nullptr;
+    MainThreadExecutor* MainThreadExecutor::Make() {
+        auto* executor = MainThreadExecutor::New_ctor();
+        executor->queue = std::make_shared<TaskQueue>();
+        return executor;
+    }
+
+    void MainThreadExecutor::InstallShared(::Zenject::DiContainer* container) {
+        if (container->HasBinding<MainThreadExecutor*>()) return;
+        container->BindInterfacesAndSelfTo<MainThreadExecutor*>()->FromInstance(Make())->AsCached()->NonLazy();
+        install_player_loop();
+    }
+
+    MainThreadExecutor* MainThreadExecutor::Shared(::Zenject::DiContainer* container) {
+        if (!container->HasBinding<MainThreadExecutor*>())
+            throw std::runtime_error("no MainThreadExecutor: the container is not the App container or a child of it");
         return container->Resolve<MainThreadExecutor*>();
     }
 
-    MainThreadExecutor* MainThreadExecutor::Install(::Zenject::DiContainer* container) {
-        if (auto* existing = Resolve(container)) return existing;
-        auto* executor = MainThreadExecutor::New_ctor();
-        executor->queue = std::make_shared<TaskQueue>();
-        container->BindInterfacesAndSelfTo<MainThreadExecutor*>()->FromInstance(executor)->AsCached()->NonLazy();
-        install_player_loop();
+    MainThreadExecutor* MainThreadExecutor::Scoped(::Zenject::DiContainer* container, std::string_view mod_id) {
+        if (mod_id.empty()) throw std::invalid_argument("mod_id is empty");
+        auto* type = reinterpret_cast<System::Type*>(i2c::get_system_type(i2c::class_of<MainThreadExecutor*>()));
+        auto* id = reinterpret_cast<System::Object*>(static_cast<System::String*>(StringW(mod_id)));
+        // Local, because a parent's lives longer than this container.
+        if (container->HasBindingId(type, id, ::Zenject::InjectSources::Local))
+            return container->ResolveId<MainThreadExecutor*>(id);
+
+        auto* executor = Make();
+        // Only the class gets the id. Zenject finds what to tick and dispose without one,
+        // and injecting the class without one still gives the shared executor.
+        container->BindInstance(executor)->WithId(id)->AsCached();
+        container->BindInterfacesTo<MainThreadExecutor*>()->FromInstance(executor)->AsCached()->NonLazy();
         return executor;
     }
 

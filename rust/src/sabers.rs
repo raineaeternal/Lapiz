@@ -2,24 +2,18 @@
 
 use std::ptr::NonNull;
 
-use libil2cpp::{Gc, Il2CppClass, Il2CppObject, NonNullGc, RefType, Type};
+use bs_cordl::GlobalNamespace::SaberModelController;
+use libil2cpp::{Gc, Il2CppObject, NonNullGc, RefType, Type};
 
 use crate::{
-    Result, callback, class,
+    Result, callback,
+    class::{self, SaberModel},
     lapiz_raw as raw,
     zenject::DiContainer,
 };
 
-const NAMESPACE: &str = "";
-const SABER_MODEL_CONTROLLER: &str = "SaberModelController";
-
-fn saber_model<T: Type>() -> Result<NonNull<Il2CppClass>> {
-    class::require_subclass::<T>(NAMESPACE, SABER_MODEL_CONTROLLER)
-}
-
-fn prefab<T: RefType>(prefab: &mut T) -> Result<NonNullGc<raw::LapizSaberModelController>> {
-    saber_model::<T>()?;
-    Ok(raw::safe::handle_mut::<_, raw::LapizSaberModelController>(prefab))
+fn prefab<T: RefType>(prefab: &mut T) -> NonNullGc<SaberModelController> {
+    raw::safe::handle_mut::<_, SaberModelController>(prefab)
 }
 
 /// A bound saber model registration: Lapiz's `SaberModelRegistrationWrapper`.
@@ -30,7 +24,8 @@ fn prefab<T: RefType>(prefab: &mut T) -> Result<NonNullGc<raw::LapizSaberModelCo
 /// at a player [`Location`](crate::Location), such as
 /// [`Location::PLAYER`](crate::Location::PLAYER).
 ///
-/// Model types must derive from `SaberModelController`.
+/// Model types must derive from `SaberModelController`, which
+/// [`SaberModel`] checks at compile time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SaberModelRegistration(NonNull<raw::LapizSaberModelRegistrationWrapper>);
 
@@ -39,8 +34,8 @@ impl SaberModelRegistration {
     ///
     /// # Panics
     /// If `T`'s class cannot be found.
-    pub fn from_type<T: Type>(container: &mut DiContainer, priority: i32) -> Result<Self> {
-        let ty = saber_model::<T>()?;
+    pub fn from_type<T: Type + SaberModel<Via>, Via>(container: &mut DiContainer, priority: i32) -> Result<Self> {
+        let ty = class::ptr_of::<T>();
         Self::bind(container, raw::safe::saber_model_registration_from_type(ty, None, priority))
     }
 
@@ -48,8 +43,13 @@ impl SaberModelRegistration {
     ///
     /// # Panics
     /// If either class cannot be found.
-    pub fn from_types<L: Type, R: Type>(container: &mut DiContainer, priority: i32) -> Result<Self> {
-        let (left, right) = (saber_model::<L>()?, saber_model::<R>()?);
+    pub fn from_types<L, R, ViaL, ViaR>(container: &mut DiContainer, priority: i32) -> Result<Self>
+    where
+        L: Type + SaberModel<ViaL>,
+        R: Type + SaberModel<ViaR>,
+    {
+        let left = class::ptr_of::<L>();
+        let right = class::ptr_of::<R>();
         Self::bind(
             container,
             raw::safe::saber_model_registration_from_type(left, Some(right), priority),
@@ -57,11 +57,11 @@ impl SaberModelRegistration {
     }
 
     /// Clones `prefab` for both hands.
-    ///
-    /// # Panics
-    /// If `T`'s class cannot be found.
-    pub fn from_prefab<T: RefType>(container: &mut DiContainer, prefab: &mut T, priority: i32) -> Result<Self> {
-        let model = self::prefab(prefab)?;
+    pub fn from_prefab<T, Via>(container: &mut DiContainer, prefab: &mut T, priority: i32) -> Result<Self>
+    where
+        T: RefType + SaberModel<Via>,
+    {
+        let model = self::prefab(prefab);
         Self::bind(
             container,
             raw::safe::saber_model_registration_from_prefab(model, None, priority),
@@ -69,16 +69,18 @@ impl SaberModelRegistration {
     }
 
     /// Clones `left` for the left hand and `right` for the right.
-    ///
-    /// # Panics
-    /// If either class cannot be found.
-    pub fn from_prefabs<L: RefType, R: RefType>(
+    pub fn from_prefabs<L, R, ViaL, ViaR>(
         container: &mut DiContainer,
         left: &mut L,
         right: &mut R,
         priority: i32,
-    ) -> Result<Self> {
-        let (left, right) = (prefab(left)?, prefab(right)?);
+    ) -> Result<Self>
+    where
+        L: RefType + SaberModel<ViaL>,
+        R: RefType + SaberModel<ViaR>,
+    {
+        let left = prefab(left);
+        let right = prefab(right);
         Self::bind(
             container,
             raw::safe::saber_model_registration_from_prefab(left, Some(right), priority),
@@ -86,15 +88,11 @@ impl SaberModelRegistration {
     }
 
     /// Calls `factory` to build the model for both hands.
-    ///
-    /// # Panics
-    /// If `T`'s class cannot be found.
-    pub fn from_factory<T, F>(container: &mut DiContainer, factory: F, priority: i32) -> Result<Self>
+    pub fn from_factory<T, F, Via>(container: &mut DiContainer, factory: F, priority: i32) -> Result<Self>
     where
-        T: RefType,
+        T: RefType + SaberModel<Via>,
         F: Fn() -> Gc<T> + Send + Sync + 'static,
     {
-        saber_model::<T>()?;
         Self::bind(
             container,
             raw::safe::saber_model_registration_from_factory(
@@ -106,18 +104,13 @@ impl SaberModelRegistration {
     }
 
     /// Calls `left` and `right` to build each hand's model.
-    ///
-    /// # Panics
-    /// If either class cannot be found.
-    pub fn from_factories<L, R, FL, FR>(container: &mut DiContainer, left: FL, right: FR, priority: i32) -> Result<Self>
+    pub fn from_factories<L, R, FL, FR, ViaL, ViaR>(container: &mut DiContainer, left: FL, right: FR, priority: i32) -> Result<Self>
     where
-        L: RefType,
-        R: RefType,
+        L: RefType + SaberModel<ViaL>,
+        R: RefType + SaberModel<ViaR>,
         FL: Fn() -> Gc<L> + Send + Sync + 'static,
         FR: Fn() -> Gc<R> + Send + Sync + 'static,
     {
-        saber_model::<L>()?;
-        saber_model::<R>()?;
         Self::bind(
             container,
             raw::safe::saber_model_registration_from_factory(

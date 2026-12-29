@@ -13,7 +13,7 @@ use libil2cpp::{Gc, Il2CppException, Il2CppString, NonNullGc, RefType, SafePtr};
 
 use crate::{
     Error, Result,
-    coroutine::ext::{Itself, Parent},
+    class::{Itself, Parent},
 };
 
 /// An error that C# can handle: what [`IntoIl2CppTask`](crate::task::IntoIl2CppTask)
@@ -122,18 +122,6 @@ where
 {
     fn into_exception(self) -> NonNullGc<Exception> {
         self.map_or_else(E::into_exception, T::into_exception)
-    }
-}
-
-/// For the exceptions that `bs_cordl` calls return.
-impl From<Gc<Il2CppException>> for Error {
-    fn from(e: Gc<Il2CppException>) -> Self {
-        // Root it first: making the message calls C#, which may run the GC.
-        let exception = SafePtr::new(e.into_exception());
-        match NonNullGc::new(e) {
-            Some(e) => Self::new_exception(e.to_string(), exception),
-            None => Self::new_exception("the C# exception is null", exception),
-        }
     }
 }
 

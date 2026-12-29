@@ -295,17 +295,20 @@ LAPIZ_EXPORT Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot
 
 /* ---- async -------------------------------------------------------------- */
 
-/* All mods share one MainThreadExecutor per container: an il2cpp object that
- * Zenject ticks, and that runs what mods push to its queue. Mods never see each
- * other's work, so they can be built with different languages and versions. */
+/* A MainThreadExecutor is an il2cpp object that Zenject ticks, and that runs what
+ * mods push to its queue. Lapiz binds one into the App container, which all mods
+ * share. Mods never see each other's work, so they can be built with different
+ * languages and versions. */
 
-/* The MainThreadExecutor bound in `container` or its closest parent that has one.
- * If there is none, binds one into `container`. Call from a Zenject install
- * callback. NULL on error. */
-LAPIZ_EXPORT LapizMainThreadExecutor* lapiz_executor_install(LapizDiContainer* container);
+/* The shared executor. `container` is the App container or a child of it. NULL on
+ * error. */
+LAPIZ_EXPORT LapizMainThreadExecutor* lapiz_executor_shared(LapizDiContainer* container);
 
-/* The same, but NULL with no error set if there is none. */
-LAPIZ_EXPORT LapizMainThreadExecutor* lapiz_executor_resolve(LapizDiContainer* container);
+/* The mod's own executor in `container`, which drops its work when that container is
+ * disposed. Each container and mod has its own, bound on first use with `mod_id` as
+ * its Zenject id. Call from a Zenject install callback. NULL on error. */
+LAPIZ_EXPORT LapizMainThreadExecutor* lapiz_executor_scoped(LapizDiContainer* container,
+                                                            const char* mod_id, size_t mod_id_len);
 
 /* The class of MainThreadExecutor, or NULL on error. */
 LAPIZ_EXPORT const Il2CppClass* lapiz_executor_class(void);
@@ -328,8 +331,8 @@ typedef uint32_t LapizFrameMoment;
 #define LAPIZ_FRAME_END 1          /* once the frame is rendered, like WaitForEndOfFrame */
 
 /* Runs `runnable` the next time that Unity reaches `moment`, and right after it
- * what it pushed to a task queue. Fails if no MainThreadExecutor was ever
- * installed. Call from any thread. */
+ * what it pushed to a task queue. Fails if there is no App container yet, or if Lapiz
+ * could not add to the player loop. Call from any thread. */
 LAPIZ_EXPORT bool lapiz_frame_wait(LapizFrameMoment moment, LapizRunnable runnable);
 
 /* Invokes `continuation` when `task` completes, on whichever thread C# picks.
