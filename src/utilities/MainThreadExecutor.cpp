@@ -34,19 +34,15 @@ namespace {
     }
 
     // Inserts a call to `step` after `anchor`, a direct child of one of the phases in
-    // `loop`. False if Lapiz has one there already.
-    bool insert_after(PlayerLoopSystem& loop, Il2CppClass const* anchor, void (*step)()) {
-        // Profilers show the type. It is also how Lapiz finds its own steps.
+    // `loop`.
+    void insert_after(PlayerLoopSystem& loop, Il2CppClass const* anchor, void (*step)()) {
+        // Profilers show the type.
         auto* own_type = i2c::class_of<UnityMainThreadExecutor*>();
         for (auto& phase : loop.subSystemList) {
             auto systems = phase.subSystemList;
             if (!systems) continue;
             for (size_t i = 0; i < systems.size(); i++) {
                 if (!is_step(systems[i], anchor)) continue;
-                // Another mod may have put something in between.
-                for (auto& system : systems) {
-                    if (is_step(system, own_type)) return false;
-                }
                 std::function<void()> call = step;
                 // Unity calls the last two if they are not null, and the default
                 // constructor leaves them uninitialized.
@@ -62,7 +58,7 @@ namespace {
                 longer[i + 1] = added;
                 std::copy(systems.begin() + i + 1, systems.end(), longer.begin() + i + 2);
                 phase.subSystemList = longer;
-                return true;
+                return;
             }
         }
         throw std::runtime_error(std::string("the player loop has no ") + anchor->name);
@@ -71,14 +67,6 @@ namespace {
     // Never destroyed, because Unity may call the steps until the game exits.
     FrameStep& fixed_update = *new FrameStep();
     FrameStep& end_of_frame = *new FrameStep();
-
-    // Scoped executors' ticks since the last end of a frame. Normally one for each.
-    // Only the main thread uses it.
-    int ticks = 0;
-
-    // More than there are executors, so that this only triggers when the steps are
-    // gone. Looking for them is slow, so do not do it every frame.
-    constexpr int max_ticks = 60;
 
     // Why the steps are not in the player loop, or empty if they are.
     std::mutex error_lock;
@@ -96,21 +84,18 @@ namespace {
 
     void run_fixed_update() { fixed_update.Run(); }
 
-    void run_end_of_frame() {
-        ticks = 0;
-        end_of_frame.Run();
-    }
+    void run_end_of_frame() { end_of_frame.Run(); }
 
-    // Adds what is missing. Takes effect on the next frame. Main thread only.
+    // Takes effect on the next frame. Main thread only.
     void insert_steps() {
         namespace Phases = UnityEngine::PlayerLoop;
         // A copy, so nothing changes until SetPlayerLoop.
         auto loop = UnityEngine::LowLevel::PlayerLoop::GetCurrentPlayerLoop();
         if (!loop.subSystemList) throw std::runtime_error("the player loop is empty");
-        bool changed = insert_after(loop, i2c::class_of<Phases::FixedUpdate_ScriptRunDelayedFixedFrameRate>(), run_fixed_update);
-        changed |= insert_after(loop, i2c::class_of<Phases::Update_ScriptRunBehaviourUpdate>(), run_update);
-        changed |= insert_after(loop, i2c::class_of<Phases::PostLateUpdate_PlayerSendFrameComplete>(), run_end_of_frame);
-        if (changed) UnityEngine::LowLevel::PlayerLoop::SetPlayerLoop(loop);
+        insert_after(loop, i2c::class_of<Phases::FixedUpdate_ScriptRunDelayedFixedFrameRate>(), run_fixed_update);
+        insert_after(loop, i2c::class_of<Phases::Update_ScriptRunBehaviourUpdate>(), run_update);
+        insert_after(loop, i2c::class_of<Phases::PostLateUpdate_PlayerSendFrameComplete>(), run_end_of_frame);
+        UnityEngine::LowLevel::PlayerLoop::SetPlayerLoop(loop);
     }
 
 }
@@ -152,13 +137,7 @@ namespace {
         container->Bind<UnityMainThreadExecutor*>()->AsCached();
     }
 
-    // The player loop belongs to the whole game, so another mod can replace it with a
-    // copy that lacks Lapiz's steps. Then nothing resets `ticks`.
     void MainThreadScopedExecutor::Tick() {
-        if (++ticks > max_ticks) {
-            ticks = 0;
-            PlayerLoop::Install();
-        }
         // The work may dispose the container, which must not free the queue under it.
         auto current = queue;
         current->Run();

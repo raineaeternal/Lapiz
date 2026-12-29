@@ -192,7 +192,7 @@ main.spawn(async move {
 });
 ```
 
-For these, Lapiz adds two steps to Unity's player loop, which all mods share, as C#'s UniTask does. If another mod replaces the player loop, Lapiz adds them again within about a second.
+For these, Lapiz adds two steps to Unity's player loop, which all mods share, as C#'s UniTask does.
 
 ### Rust futures in C#
 

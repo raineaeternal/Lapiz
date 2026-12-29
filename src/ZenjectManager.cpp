@@ -13,6 +13,7 @@
 #include "scotland2/modloader.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace Lapiz::Zenject {
     static ZenjectManager instance;
@@ -40,8 +41,9 @@ namespace Lapiz::Zenject {
         std::set<UnityEngine::MonoBehaviour*> injectableList;
         bool isDecorator = i2c::is_convertible_from(&i2c::class_of<::Zenject::SceneDecoratorContext*>()->byval_arg, &mainContext->klass->byval_arg, false);
 
-        // Again for each context, in case another mod replaced the player loop.
-        Utilities::PlayerLoop::Install();
+        // Once: the player loop outlives soft restarts.
+        static bool playerLoopInstalled = false;
+        if (!std::exchange(playerLoopInstalled, true)) Utilities::PlayerLoop::Install();
 
         // Mods install in no fixed order, and any of them may inject the executor.
         auto appInstallers = InstallerForLocation(Location::App);

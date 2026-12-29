@@ -10,9 +10,7 @@
 //!     fixed_update   executors      end_of_frame
 //! ```
 //!
-//! C#'s UniTask works the same way. If another mod replaces the player loop with a copy
-//! that lacks these steps, Lapiz adds them again when the game loads its next scene, or
-//! within about a second if there is a [`MainThreadScopedExecutor`](super::MainThreadScopedExecutor).
+//! C#'s UniTask works the same way.
 
 use std::{ffi::c_void, future::poll_fn, sync::Arc};
 

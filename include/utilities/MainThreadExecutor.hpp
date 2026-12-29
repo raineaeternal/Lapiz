@@ -49,7 +49,7 @@ namespace Lapiz::Utilities::PlayerLoop {
     FrameStep& FixedUpdate();
     // The step that runs once a frame is rendered.
     FrameStep& EndOfFrame();
-    // Adds Lapiz's steps to Unity's player loop, unless they are there. Main thread only.
+    // Adds Lapiz's steps to Unity's player loop. Call once, on the main thread.
     void Install();
     // Throws if the steps are not in Unity's player loop.
     void RequireInstalled();
