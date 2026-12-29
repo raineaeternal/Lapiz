@@ -124,7 +124,8 @@ jobs:
       working-directory: rust
       run: |
         rustup toolchain install
-        cargo install cargo-ndk --locked
+        # From git: 4.1.2 gives bindgen a target without an API level, which NDK 30 rejects.
+        cargo install cargo-ndk --locked --git https://github.com/bbqsrc/cargo-ndk
 
     - uses: Swatinem/rust-cache@v2
       with:

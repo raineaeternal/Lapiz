@@ -20,7 +20,8 @@ Lapiz's API is C++: its exported functions take `std::function`, `std::string` a
 
 - `qpm2` on `PATH`, or set `QPM2_PATH`
 - the Android NDK in `ANDROID_NDK_HOME` (`qpm2 ndk resolve` installs the pinned one)
-- [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk) and the `aarch64-linux-android` Rust target
+- [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk) from git, as 4.1.2 does not work with bindgen and NDK 30: `cargo install cargo-ndk --locked --git https://github.com/bbqsrc/cargo-ndk`
+- the `aarch64-linux-android` Rust target
 - nightly Rust: `rust-toolchain.toml` pins the same nightly as quest-hook-rs, whose `libil2cpp` uses unstable features
 - `libclang` for bindgen
 
