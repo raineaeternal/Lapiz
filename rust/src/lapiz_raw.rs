@@ -64,7 +64,7 @@ pub(crate) mod safe {
     };
     use libil2cpp::{Gc, NonNullGc};
 
-    use crate::{Error, Result};
+    use crate::{Error, ModInfo, Result};
 
     /// A Rust string as the `{data, len}` pair the shim takes.
     pub fn str_slice(value: &str) -> LapizStr {
@@ -120,12 +120,11 @@ pub(crate) mod safe {
 
     /// Returns the zenjector for a mod, creating it on first use.
     pub fn zenjector_get(
-        mod_id: &str,
-        version: &str,
-        version_long: u64,
+        mod_info: &ModInfo,
     ) -> Result<NonNull<LapizZenjector>> {
-        let (mod_id, mod_id_len) = str_ptr(mod_id);
-        let (version, version_len) = str_ptr(version);
+        let (mod_id, mod_id_len) = str_ptr(&mod_info.id);
+        let (version, version_len) = str_ptr(&mod_info.version);
+        let version_long = mod_info.version_long as u64;
         // SAFETY: the strings are borrowed for the call, which copies them.
         check_ptr(unsafe {
             lapiz_zenjector_get(mod_id, mod_id_len, version, version_len, version_long)

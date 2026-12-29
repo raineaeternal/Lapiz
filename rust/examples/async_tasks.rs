@@ -38,7 +38,7 @@ use lapiz_rs::{
     task::{self, UnityExecutor, MainThreadExecutor, TaskExt},
 };
 use tokio::{runtime::Handle, time};
-use tracing::{error, info, warn};
+use log::{error, info, warn};
 
 common::example_mod!("lapiz-example-async-tasks", "0.1.0");
 
@@ -166,7 +166,7 @@ async fn log_level(mut view: SafePtr<StandardLevelDetailViewController>) -> Resu
         info!("another level was selected first");
         return Ok(());
     }
-    info!("{}: level data present: {exists}", &*level.songName);
+    info!("{}: level data present: {exists}", *level.songName);
     Ok(())
 }
 

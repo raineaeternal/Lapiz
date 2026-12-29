@@ -14,11 +14,11 @@ Lapiz's API is C++: its exported functions take `std::function`, `std::string` a
 2. **`lapiz_rs::lapiz_raw`**: bindgen output for `lapiz_c.h`.
 3. **The crate root**: typed wrappers (`Zenjector`, `Location`, `SaberModelRegistration`, `RedecoratorRegistration`, `ObjectStateContainer`, `extensions`, `affinity`) built on quest-hook-rs's [`libil2cpp`](https://github.com/QuestPackageManager/quest-hook-rs), which the crate re-exports as `lapiz_rs::libil2cpp`. Where Lapiz's C++ API takes a template parameter, the Rust API takes a `libil2cpp::Type`, and Lapiz's compile-time constraints (such as "is a `Zenject.IInstaller`") become runtime checks that return `Err`. The Zenject types Lapiz passes around (`zenject::DiContainer` and friends) are libil2cpp reference types, so you can call their C# methods through libil2cpp.
 
-`build.rs` generates the bindings from the header in this repo. When building for Android it also links `liblapiz.so`, which it gets from `qpm2 restore` of the Lapiz version in [`qpm2.json`](qpm2.json). On other targets it only generates bindings, so `cargo check`, `cargo doc` and the unit tests work on a desktop without qpm2.
+`build.rs` generates the bindings from the header in this repo. When building for Android it also links `liblapiz.so`, which it gets from `qpm2 restore` of the Lapiz version in [`qpm2.json`](qpm2.json). On other targets it only generates bindings, so `cargo check`, `cargo doc` and the unit tests work on a desktop. scotland2_rs, which has `ModInfo`, still runs `qpm2 restore` there, unless `SCOTLAND2_EXTERN_DIR` names an existing `extern`.
 
 ## Requirements
 
-- `qpm2` on `PATH`, or set `QPM2_PATH` (Android only)
+- `qpm2` on `PATH`, or set `QPM2_PATH`
 - the Android NDK in `ANDROID_NDK_HOME` (`qpm2 ndk resolve` installs the pinned one)
 - [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk) and the `aarch64-linux-android` Rust target
 - nightly Rust: `rust-toolchain.toml` pins the same nightly as quest-hook-rs, whose `libil2cpp` uses unstable features
@@ -51,11 +51,20 @@ Changing the C API means editing `shared/capi/lapiz_c.h`, `src/capi/lapiz_c.cpp`
 ## Usage
 
 ```rust
-use lapiz_rs::{Location, Zenjector};
+use lapiz_rs::{Location, ModInfo, Zenjector, scotland2_rs::scotland2_raw::CModInfo};
+
+fn mod_info() -> ModInfo {
+    ModInfo::new("my-mod".into(), "0.1.0".into(), 0)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn setup(info: &mut CModInfo) {
+    *info = mod_info().into_c();
+}
 
 #[unsafe(no_mangle)]
 extern "C" fn late_load() {
-    let zenjector = Zenjector::get("my-mod", "0.1.0", 0).unwrap();
+    let zenjector = Zenjector::get(&mod_info()).unwrap();
     zenjector
         .install(Location::MENU, |container| {
             // `container` is a `&mut zenject::DiContainer`.
@@ -215,7 +224,7 @@ zenjector.install(Location::APP, move |container| {
 
 ## Examples
 
-Each file in `examples/` is a complete mod that uses scotland2_rs for `setup` and logs to paper through `tracing`, which also reaches logcat (`adb logcat -s <mod id>`). Everything but the `setup` export and logging compiles on any target, so `cargo check --examples` works on a desktop; building the mods themselves needs Android (below).
+Each file in `examples/` is a complete mod that uses scotland2_rs for `setup` and logs to paper through `log` and paper2_log, which also reaches logcat (`adb logcat -s <mod id>`). Everything but the `setup` export and logging compiles on any target, so `cargo check --examples` works on a desktop; building the mods themselves needs Android (below).
 
 | Example | Shows |
 | --- | --- |

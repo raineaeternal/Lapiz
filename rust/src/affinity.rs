@@ -9,7 +9,7 @@
 //!
 //! ```no_run
 //! use lapiz_rs::libil2cpp::{Il2CppObject, unsafe_impl_reference_type};
-//! use lapiz_rs::{Location, Zenjector, affinity_hook};
+//! use lapiz_rs::{ModInfo, Location, Zenjector, affinity_hook};
 //!
 //! #[repr(C)]
 //! pub struct PauseController { object: Il2CppObject }
@@ -27,7 +27,8 @@
 //! }
 //!
 //! fn late_load() -> lapiz_rs::Result<()> {
-//!     Zenjector::get("my-mod", "0.1.0", 0)?.install(Location::GAME_CORE, |container| {
+//!     let mod_info = ModInfo::new("my-mod".into(), "0.1.0".into(), 0);
+//!     Zenjector::get(&mod_info)?.install(Location::GAME_CORE, |container| {
 //!         pause.install(container).expect("PauseController.Pause not found");
 //!     })
 //! }
@@ -48,7 +49,7 @@ use std::{
 
 use libil2cpp::{Gc, Il2CppClass, Il2CppObject, MethodInfo, RefType};
 
-use crate::{Result, class, lapiz_raw as raw, zenject::DiContainer};
+use crate::{ModInfo, Result, class, lapiz_raw as raw, zenject::DiContainer};
 
 /// What an affinity hook replaces.
 #[derive(Debug, Clone, Copy)]
@@ -113,9 +114,7 @@ pub struct HookBuilder {
     hook: *mut c_void,
     trampoline: &'static AtomicPtr<c_void>,
     target: HookTarget,
-    mod_id: String,
-    mod_version: String,
-    mod_version_long: u64,
+    mod_info: ModInfo,
     before: Vec<String>,
     after: Vec<String>,
     is_final: bool,
@@ -123,7 +122,8 @@ pub struct HookBuilder {
 }
 
 impl HookBuilder {
-    /// Starts a hook named `name`, owned by the mod `mod_id`.
+    /// Starts a hook named `name`, owned by the mod `mod_info`, which
+    /// Lapiz records on the hook handle.
     ///
     /// # Safety
     /// `hook` must be an `extern "C-unwind"` function with exactly `target`'s
@@ -133,7 +133,7 @@ impl HookBuilder {
         name: &'static str,
         hook: *mut c_void,
         trampoline: &'static AtomicPtr<c_void>,
-        mod_id: &str,
+        mod_info: ModInfo,
         target: HookTarget,
     ) -> Self {
         Self {
@@ -141,21 +141,12 @@ impl HookBuilder {
             hook,
             trampoline,
             target,
-            mod_id: mod_id.to_owned(),
-            mod_version: String::new(),
-            mod_version_long: 0,
+            mod_info,
             before: Vec::new(),
             after: Vec::new(),
             is_final: false,
             injected: None,
         }
-    }
-
-    /// Sets the mod version Lapiz records on the hook handle.
-    pub fn version(mut self, version: &str, version_long: u64) -> Self {
-        self.mod_version = version.to_owned();
-        self.mod_version_long = version_long;
-        self
     }
 
     /// Runs this hook before (called earlier than) every hook of `mod_id`.
@@ -208,9 +199,9 @@ impl HookBuilder {
             .map_or((ptr::null_mut(), ptr::null_mut()), |(class, slot)| (class.as_ptr(), slot.as_ptr()));
 
         let desc = raw::LapizAffinityHook {
-            mod_id: s(&self.mod_id),
-            mod_version: s(&self.mod_version),
-            mod_version_long: self.mod_version_long,
+            mod_id: s(&self.mod_info.id),
+            mod_version: s(&self.mod_info.version),
+            mod_version_long: self.mod_info.version_long as u64,
             name: s(self.name),
             target,
             method,

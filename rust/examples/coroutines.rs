@@ -30,7 +30,7 @@ use lapiz_rs::{
     task::{self, IntoIl2CppTask, TaskExt},
 };
 use tokio::runtime::Runtime;
-use tracing::{error, info};
+use log::{error, info};
 
 common::example_mod!("lapiz-example-coroutines", "0.1.0");
 

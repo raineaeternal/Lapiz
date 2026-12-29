@@ -18,7 +18,7 @@ use lapiz_rs::{
     libil2cpp::{Il2CppObject, Il2CppString, RefType, unsafe_impl_reference_type},
     zenject::DiContainer,
 };
-use tracing::{error, info};
+use log::{error, info};
 
 common::example_mod!("lapiz-example-zenjector", "0.1.0");
 

@@ -10,7 +10,7 @@ use lapiz_rs::{
     Location, affinity_hook,
     libil2cpp::{Il2CppObject, unsafe_impl_reference_type},
 };
-use tracing::{error, info};
+use log::{error, info};
 
 common::example_mod!("lapiz-example-affinity", "0.1.0");
 

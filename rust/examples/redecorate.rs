@@ -15,7 +15,7 @@ use lapiz_rs::{
     Location, RedecoratorRegistration,
     libil2cpp::{Gc, Il2CppObject, RefType, unsafe_impl_reference_type, unsafe_impl_value_type},
 };
-use tracing::{error, info};
+use log::{error, info};
 
 common::example_mod!("lapiz-example-redecorate", "0.1.0");
 

@@ -18,6 +18,9 @@ lapiz_rs_macros = { path = "macros", version = "0.1.0" }
 libil2cpp = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", package = "libil2cpp", features = [
     "il2cpp_v39",
 ] }
+# `ModInfo`. Mods that name the type must write this the same way, without a tag:
+# Cargo treats another one as a different crate.
+scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git", default-features = false }
 tokio = { version = "1", optional = true, default-features = false, features = [
     "rt-multi-thread",
     "time",
@@ -79,12 +82,11 @@ bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", t
     "UnityEngine+Resources",
     "UnityEngine+Time",
 ] }
-tracing = "0.1"
+log = "0.4"
 
-# The mod loader and paper only exist, and are only built, on Android.
+# Paper only exists on Android.
 [target.'cfg(target_os = "android")'.dev-dependencies]
-scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git", tag = "v0.2.7" }
-paper2_tracing = { git = "https://github.com/Fernthedev/paperlog.git", package = "paper2_tracing" }
+paper2_log = { git = "https://github.com/Fernthedev/paperlog.git" }
 
 [[example]]
 name = "zenjector"

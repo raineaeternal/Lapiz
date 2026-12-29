@@ -42,7 +42,8 @@ Practical implications:
 - C API calls catch C++ exceptions and report them through `lapiz_last_error()`. `src/test/capi_test.cpp` covers the error and callback-ownership paths.
 - All mods share one `Lapiz::Utilities::MainThreadExecutor` per container, and the two player loop steps behind `lapiz_frame_wait`. Mods are built separately, so they may only pass each other opaque callbacks (`LapizRunnable`): never let one mod's Rust types reach another through `liblapiz.so`.
 - `include/utilities/TaskQueue.hpp` uses no il2cpp, so it can be tested on a PC. `lapiz_raw::fake` in `rust/` mirrors it for the Rust host tests; change them together.
-- Rust needs the nightly in `rust/rust-toolchain.toml`. Host `cargo test --workspace` needs no qpm2. For Android, `LAPIZ_LIB_DIR=../build` links the `liblapiz.so` you just built; otherwise `build.rs` restores the Lapiz version in `rust/qpm2.json`, so bump that with the root version when the C API changes.
+- `rust/` takes mod metadata as `scotland2_rs::ModInfo` and logs through `log` with paper2_log. Do not write our own types for these.
+- Rust needs the nightly in `rust/rust-toolchain.toml`. Host `cargo test --workspace` needs qpm2 only for scotland2_rs, whose `build.rs` restores its headers. For Android, `LAPIZ_LIB_DIR=../build` links the `liblapiz.so` you just built; otherwise `build.rs` restores the Lapiz version in `rust/qpm2.json`, so bump that with the root version when the C API changes.
 
 ```sh
 cd rust

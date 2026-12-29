@@ -43,12 +43,13 @@ impl TokioBuilderExt for Builder {
 /// own `on_thread_start` or `on_thread_stop` replaces the attaching.
 ///
 /// ```no_run
-/// use lapiz_rs::{Location, Zenjector, task::{self, UnityExecutor}};
+/// use lapiz_rs::{Location, ModInfo, Zenjector, task::{self, UnityExecutor}};
 ///
 /// let tokio = task::tokio_builder().worker_threads(2).build()?;
 ///
 /// // The callback lives as long as the game, and so does the runtime it owns.
-/// Zenjector::get("my-mod", "0.1.0", 0)?.install(Location::APP, move |container| {
+/// let mod_info = ModInfo::new("my-mod".into(), "0.1.0".into(), 0);
+/// Zenjector::get(&mod_info)?.install(Location::APP, move |container| {
 ///     let main = UnityExecutor::install(container).expect("no main-thread executor");
 ///
 ///     // From the main thread to Tokio and back.

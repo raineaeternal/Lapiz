@@ -438,11 +438,14 @@ pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
                         #name_str,
                         #hook_fn as *const () as *mut ::std::ffi::c_void,
                         self.state.trampoline(),
-                        #mod_id,
+                        #lapiz::ModInfo::new(
+                            ::std::string::String::from(#mod_id),
+                            ::std::string::String::from(#version),
+                            0,
+                        ),
                         target,
                     )
                 }
-                .version(#version, 0)
                 #(.before(#before))*
                 #(.after(#after))*
                 #final_hook;

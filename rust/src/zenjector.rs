@@ -3,7 +3,7 @@ use std::ptr::NonNull;
 use libil2cpp::{Il2CppArray, Il2CppObject, NonNullGc, RefType, Type};
 
 use crate::{
-    Location, Result, callback, class,
+    Location, ModInfo, Result, callback, class,
     lapiz_raw as raw,
     zenject::{DiContainer, SceneDecoratorContext},
 };
@@ -24,11 +24,11 @@ fn params(parameters: Option<&mut Il2CppArray<Il2CppObject>>) -> Option<NonNullG
 }
 
 impl Zenjector {
-    /// Returns the zenjector for the mod `mod_id`, creating it on first use.
+    /// Returns the zenjector for a mod, creating it on first use.
     ///
-    /// Pass the same id and version your mod reports to scotland2 in `setup`.
-    pub fn get(mod_id: &str, version: &str, version_long: u64) -> Result<Self> {
-        raw::safe::zenjector_get(mod_id, version, version_long).map(Self)
+    /// Pass the same `mod_info` that your mod gives scotland2 in `setup`.
+    pub fn get(mod_info: &ModInfo) -> Result<Self> {
+        raw::safe::zenjector_get(mod_info).map(Self)
     }
 
     /// The underlying `Lapiz::Zenject::Zenjector*`.

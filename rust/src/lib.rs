@@ -24,9 +24,11 @@
 //! `async` feature enables the C# types its modules need.
 //!
 //! ```no_run
-//! use lapiz_rs::{Location, Zenjector};
+//! use lapiz_rs::{Location, ModInfo, Zenjector};
 //!
-//! let zenjector = Zenjector::get("my-mod", "0.1.0", 0).unwrap();
+//! // The same one that `setup` gives scotland2.
+//! let mod_info = ModInfo::new("my-mod".into(), "0.1.0".into(), 0);
+//! let zenjector = Zenjector::get(&mod_info).unwrap();
 //! zenjector
 //!     .install(Location::MENU, |container| {
 //!         // Bind your menu types into `container` here.
@@ -46,6 +48,7 @@ pub use lapiz_rs_macros::{affinity_hook, inject};
 pub use libil2cpp;
 
 pub use bs_cordl;
+pub use scotland2_rs::{self, ModInfo};
 
 pub mod lapiz_raw;
 

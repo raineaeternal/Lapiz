@@ -20,9 +20,10 @@
 //!
 //! ```no_run
 //! use std::time::Duration;
-//! use lapiz_rs::{Location, Zenjector, task::{self, UnityExecutor}};
+//! use lapiz_rs::{Location, ModInfo, Zenjector, task::{self, UnityExecutor}};
 //!
-//! Zenjector::get("my-mod", "0.1.0", 0)?.install(Location::APP, |container| {
+//! let mod_info = ModInfo::new("my-mod".into(), "0.1.0".into(), 0);
+//! Zenjector::get(&mod_info)?.install(Location::APP, |container| {
 //!     let main = UnityExecutor::install(container).expect("no main-thread executor");
 //!     main.spawn(async {
 //!         task::sleep(Duration::from_secs(2)).await?;
