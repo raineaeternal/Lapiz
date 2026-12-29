@@ -27,7 +27,7 @@ use crate::{Result, lapiz_raw as raw, signal::Signal};
 ///
 /// On another runtime this works too, but the frame does not wait for it.
 ///
-/// Fails before the game has its App container, or if Lapiz could not add its steps.
+/// Fails before Lapiz's `late_load`, or if Lapiz could not add its steps.
 /// In a coroutine, use
 /// [`coroutine::wait_for_end_of_frame`](crate::coroutine::wait_for_end_of_frame).
 pub async fn wait_for_end_of_frame() -> Result<()> {

@@ -302,7 +302,7 @@ LAPIZ_EXPORT Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot
  * lapiz_task_queue_free. NULL on error. */
 
 /* The global executor, Lapiz.Utilities.UnityMainThreadExecutor. Unity's player loop
- * runs it, from the first App container until the game exits, so also through a soft
+ * runs it, from Lapiz's late_load until the game exits, so also through a soft
  * restart. Call from any thread. */
 LAPIZ_EXPORT LapizTaskQueue* lapiz_unity_main_thread_executor(void);
 
@@ -327,7 +327,7 @@ typedef uint32_t LapizFrameMoment;
 #define LAPIZ_FRAME_END 1          /* once the frame is rendered, like WaitForEndOfFrame */
 
 /* Runs `runnable` the next time that Unity reaches `moment`, and right after it
- * what it pushed to a task queue. Fails if there is no App container yet, or if Lapiz
+ * what it pushed to a task queue. Fails before Lapiz's late_load, or if Lapiz
  * could not add to the player loop. Call from any thread. */
 LAPIZ_EXPORT bool lapiz_frame_wait(LapizFrameMoment moment, LapizRunnable runnable);
 

@@ -1,6 +1,7 @@
 #include "_config.h"
 #include "utilities/hooking.hpp"
 #include "utilities/logging.hpp"
+#include "utilities/MainThreadExecutor.hpp"
 #include "utilities/MainThreadScheduler.hpp"
 
 #include "zenject/Zenjector.hpp"
@@ -40,4 +41,9 @@ LAPIZ_EXPORT_FUNC void load() {
     });
     zenjector->Install<Lapiz::Installers::LapizGameplayInstaller*>(Location::Player | Location::Tutorial);
     zenjector->Install<Lapiz::Installers::LapizGameCoreInstaller*>(Location::GameCore);
+}
+
+// Called on the main thread once Unity runs. In `load` it may not have its player loop yet.
+LAPIZ_EXPORT_FUNC void late_load() {
+    Lapiz::Utilities::PlayerLoop::Install();
 }

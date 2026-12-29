@@ -30,8 +30,8 @@ use crate::{
 pub enum UnityMainThreadExecutor {}
 
 impl UnityMainThreadExecutor {
-    /// The executor, from any thread. Tasks that you start before the game has its App
-    /// container wait for that.
+    /// The executor, from any thread. Tasks that you start before Lapiz's `late_load` wait
+    /// for that.
     ///
     /// Fails if Lapiz could not add its step to the player loop.
     pub fn get() -> Result<UnityExecutor> {

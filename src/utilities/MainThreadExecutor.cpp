@@ -70,7 +70,7 @@ namespace {
 
     // Why the steps are not in the player loop, or empty if they are.
     std::mutex error_lock;
-    std::string install_error = "the game has no App container yet, so there are no frames to wait for";
+    std::string install_error = "Lapiz has not loaded yet, so there are no frames to wait for";
     bool install_failed = false;
 
     // Never destroyed, like the steps. It exists before them, so that mods can push work
