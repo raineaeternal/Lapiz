@@ -109,6 +109,10 @@ jobs:
         qpm2 ndk resolve -d
         echo "ANDROID_NDK_HOME=$(cat ndkpath.txt)" >> "$GITHUB_ENV"
 
+    # The examples link paper from extern/libs.
+    - name: QPM Restore
+      run: qpm2 restore
+
     # Link against the liblapiz.so built above, so the C API matches this commit.
     - name: Download liblapiz.so
       uses: actions/download-artifact@v7
@@ -128,7 +132,7 @@ jobs:
 
     - name: Test (host)
       working-directory: rust
-      run: cargo test --workspace
+      run: cargo test --workspace --all-features
 
     - name: Clippy (Android)
       working-directory: rust
@@ -141,4 +145,4 @@ jobs:
       env:
         LAPIZ_LIB_DIR: ../build
         RUSTFLAGS: -C link-arg=-Wl,-z,defs
-      run: cargo ndk -t arm64-v8a build --release --examples
+      run: cargo ndk -t arm64-v8a build --release --examples --features tokio

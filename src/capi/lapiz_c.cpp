@@ -2,7 +2,6 @@
 
 #include "capi/lapiz_c.h"
 
-#include <algorithm>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -14,19 +13,12 @@
 
 #include "custom-types/coroutine.hpp"
 #include "custom-types/delegate.hpp"
-#include "custom-types/macros.hpp"
 #include "custom-types/register.hpp"
 #include "System/Action.hpp"
 #include "System/Collections/IEnumerator.hpp"
-#include "System/IDisposable.hpp"
 #include "System/Object.hpp"
 #include "System/Runtime/CompilerServices/TaskAwaiter.hpp"
 #include "System/Threading/Tasks/Task.hpp"
-#include "UnityEngine/LowLevel/PlayerLoop.hpp"
-#include "UnityEngine/LowLevel/PlayerLoopSystem.hpp"
-#include "UnityEngine/PlayerLoop/FixedUpdate.hpp"
-#include "UnityEngine/PlayerLoop/PostLateUpdate.hpp"
-#include "Zenject/ITickable.hpp"
 
 #include "affinity/affinity.hpp"
 #include "AttributeRegistration.hpp"
@@ -34,6 +26,8 @@
 #include "objects/RedecoratorRegistration.hpp"
 #include "objects/TemplateRedecoratorRegistration.hpp"
 #include "sabers/SaberModelRegistration.hpp"
+#include "utilities/MainThreadExecutor.hpp"
+#include "utilities/TaskQueue.hpp"
 #include "utilities/ZenjectExtensions.hpp"
 #include "zenject/Location.hpp"
 #include "zenject/Zenjector.hpp"
@@ -47,6 +41,13 @@
 using Lapiz::Zenject::Zenjector;
 using Lapiz::Zenject::ZenjectorCallback;
 using Lapiz::Objects::TemplateRedecoratorRegistration;
+using Lapiz::Utilities::MainThreadExecutor;
+using Lapiz::Utilities::Runnable;
+namespace PlayerLoop = Lapiz::Utilities::PlayerLoop;
+
+struct LapizTaskQueue {
+    std::shared_ptr<Lapiz::Utilities::TaskQueue> queue;
+};
 
 // The C API reaches members that C++ callers get through templates.
 struct Lapiz::CApi::Access {
@@ -179,109 +180,6 @@ void bind_instance(::Zenject::DiContainer* container, T value) {
     container->Bind<T>()->FromInstance(value)->AsCached();
 }
 
-}  // namespace
-
-// ---- MainThreadExecutor -------------------------------------------------------
-
-// The il2cpp object that owns a Rust executor. It lives as long as the container
-// it is bound into, and is injectable like any other binding.
-DECLARE_CLASS_CODEGEN_INTERFACES(LapizRs, MainThreadExecutor, System::Object, ::Zenject::ITickable*,
-                                 ::System::IDisposable*) {
-public:
-    DECLARE_DEFAULT_CTOR();
-    DECLARE_SIMPLE_DTOR();
-    DECLARE_OVERRIDE_METHOD_MATCH(void, Tick, &::Zenject::ITickable::Tick);
-    DECLARE_OVERRIDE_METHOD_MATCH(void, Dispose, &::System::IDisposable::Dispose);
-
-public:  // The macros above end in a private section.
-    std::shared_ptr<Owned<LapizExecutor>> executor;
-};
-
-void LapizRs::MainThreadExecutor::Tick() { executor->cb.tick(executor->cb.user_data); }
-void LapizRs::MainThreadExecutor::Dispose() { executor->cb.close(executor->cb.user_data); }
-
-// DEFINE_TYPE, but with a different class name in each mod. Every mod links its
-// own copy of this shim, and custom-types looks classes up by name across the
-// whole process, so a fixed name would find whichever mod registered first.
-namespace {
-using ExecutorRegistration = LapizRs::MainThreadExecutor::___TypeRegistration;
-
-struct UniqueExecutorRegistration : ExecutorRegistration {
-    char const* name() const override {
-        // This object's address differs between loaded libraries.
-        static std::string const unique =
-            "MainThreadExecutor_" + std::to_string(reinterpret_cast<uintptr_t>(this));
-        return unique.c_str();
-    }
-};
-}  // namespace
-
-custom_types::TypeRegistration* ExecutorRegistration::instance;
-char* ExecutorRegistration::st_fields;
-Il2CppClass* ExecutorRegistration::klass_ptr;
-bool ExecutorRegistration::init = false;
-size_t ExecutorRegistration::size() const { return sizeof(LapizRs::MainThreadExecutor); }
-static UniqueExecutorRegistration executor_registration;
-
-// ---- player loop --------------------------------------------------------------
-
-namespace {
-using UnityEngine::LowLevel::PlayerLoopSystem;
-
-// Stops the GC while C++ stores objects in other objects without the write
-// barriers that an incremental collection relies on.
-class GcPause {
-    bool const paused = !i2c::functions::gc_is_disabled();
-
-public:
-    GcPause() {
-        if (paused) i2c::functions::gc_disable();
-    }
-    GcPause(GcPause const&) = delete;
-    ~GcPause() {
-        if (paused) i2c::functions::gc_enable();
-    }
-};
-
-bool is_step(PlayerLoopSystem const& system, Il2CppClass const* type) {
-    return system.type && i2c::functions::class_from_system_type(
-                              reinterpret_cast<Il2CppReflectionType*>(system.type)) == type;
-}
-
-// Inserts a call to `step` after `anchor`, a direct child of one of the phases in
-// `loop`, unless this mod has one there already.
-void insert_after(PlayerLoopSystem& loop, Il2CppClass const* anchor, void (*step)()) {
-    // Profilers show the type. It is also how this mod finds its own steps.
-    auto* own_type = ExecutorRegistration::klass_ptr;
-    for (auto& phase : loop.subSystemList) {
-        auto systems = phase.subSystemList;
-        if (!systems) continue;
-        for (size_t i = 0; i < systems.size(); i++) {
-            if (!is_step(systems[i], anchor)) continue;
-            // Another mod may have put something in between.
-            for (auto& system : systems) {
-                if (is_step(system, own_type)) return;
-            }
-            std::function<void()> call = step;
-            // Unity calls the last two if they are not null, and the default
-            // constructor leaves them uninitialized.
-            PlayerLoopSystem added(
-                reinterpret_cast<System::Type*>(i2c::get_system_type(own_type)),
-                /*subSystemList=*/nullptr,
-                custom_types::MakeDelegate<UnityEngine::LowLevel::PlayerLoopSystem_UpdateFunction*>(call),
-                /*updateFunction=*/System::IntPtr(nullptr),
-                /*loopConditionFunction=*/System::IntPtr(nullptr));
-
-            ArrayW<PlayerLoopSystem> longer(systems.size() + 1);
-            std::copy_n(systems.begin(), i + 1, longer.begin());
-            longer[i + 1] = added;
-            std::copy(systems.begin() + i + 1, systems.end(), longer.begin() + i + 2);
-            phase.subSystemList = longer;
-            return;
-        }
-    }
-    throw std::runtime_error(std::string("the player loop has no ") + anchor->name);
-}
 }  // namespace
 
 // ---- coroutines ---------------------------------------------------------------
@@ -632,34 +530,11 @@ Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot) {
 
 // ---- async ------------------------------------------------------------------
 
-bool lapiz_executor_install(LapizDiContainer* container, LapizExecutor executor) {
-    return guarded(false, [&] {
-        auto owned = own(executor);
-        if (!require(container, "container")) return false;
+LapizMainThreadExecutor* lapiz_executor_install(LapizDiContainer* container) {
+    return guarded<LapizMainThreadExecutor*>(nullptr, [&]() -> LapizMainThreadExecutor* {
+        if (!require(container, "container")) return nullptr;
         register_custom_types();
-        auto* object = LapizRs::MainThreadExecutor::New_ctor();
-        object->executor = std::move(owned);
-        as<::Zenject::DiContainer>(container)
-            ->BindInterfacesAndSelfTo<LapizRs::MainThreadExecutor*>()
-            ->FromInstance(object)
-            ->AsCached()
-            ->NonLazy();
-        return true;
-    });
-}
-
-bool lapiz_player_loop_install(void (*fixed_update)(void), void (*end_of_frame)(void)) {
-    return guarded(false, [&] {
-        namespace Phases = UnityEngine::PlayerLoop;
-        register_custom_types();
-        GcPause pause;
-        // A copy, so nothing changes until SetPlayerLoop.
-        auto loop = UnityEngine::LowLevel::PlayerLoop::GetCurrentPlayerLoop();
-        if (!loop.subSystemList) throw std::runtime_error("the player loop is empty");
-        insert_after(loop, i2c::class_of<Phases::FixedUpdate_ScriptRunDelayedFixedFrameRate>(), fixed_update);
-        insert_after(loop, i2c::class_of<Phases::PostLateUpdate_PlayerSendFrameComplete>(), end_of_frame);
-        UnityEngine::LowLevel::PlayerLoop::SetPlayerLoop(loop);
-        return true;
+        return as<LapizMainThreadExecutor>(MainThreadExecutor::Install(as<::Zenject::DiContainer>(container)));
     });
 }
 
@@ -667,21 +542,41 @@ LapizMainThreadExecutor* lapiz_executor_resolve(LapizDiContainer* container) {
     return guarded<LapizMainThreadExecutor*>(nullptr, [&]() -> LapizMainThreadExecutor* {
         if (!require(container, "container")) return nullptr;
         register_custom_types();
-        auto* zenject = as<::Zenject::DiContainer>(container);
-        if (!zenject->HasBinding<LapizRs::MainThreadExecutor*>()) return nullptr;
-        return as<LapizMainThreadExecutor>(zenject->Resolve<LapizRs::MainThreadExecutor*>());
+        return as<LapizMainThreadExecutor>(MainThreadExecutor::Resolve(as<::Zenject::DiContainer>(container)));
     });
 }
 
 const Il2CppClass* lapiz_executor_class(void) {
     return guarded<const Il2CppClass*>(nullptr, [] {
         register_custom_types();
-        return ExecutorRegistration::klass_ptr;
+        return i2c::class_of<MainThreadExecutor*>();
     });
 }
 
-const LapizTaskQueue* lapiz_executor_queue(const LapizMainThreadExecutor* executor) {
-    return as<LapizRs::MainThreadExecutor const>(executor)->executor->cb.user_data;
+LapizTaskQueue* lapiz_executor_queue(const LapizMainThreadExecutor* executor) {
+    return guarded<LapizTaskQueue*>(nullptr, [&]() -> LapizTaskQueue* {
+        if (!require(executor, "executor")) return nullptr;
+        return new LapizTaskQueue{as<MainThreadExecutor const>(executor)->queue};
+    });
+}
+
+// These two run inside wakers, so they leave the thread's last error alone.
+void lapiz_task_queue_push(const LapizTaskQueue* queue, LapizRunnable runnable) {
+    queue->queue->Push(Runnable(runnable));
+}
+
+void lapiz_task_queue_free(LapizTaskQueue* queue) { delete queue; }
+
+bool lapiz_frame_wait(LapizFrameMoment moment, LapizRunnable runnable) {
+    return guarded(false, [&] {
+        Runnable owned(runnable);
+        PlayerLoop::RequireInstalled();
+        switch (moment) {
+            case LAPIZ_FRAME_FIXED_UPDATE: PlayerLoop::FixedUpdate().Wait(std::move(owned)); return true;
+            case LAPIZ_FRAME_END: PlayerLoop::EndOfFrame().Wait(std::move(owned)); return true;
+            default: throw std::invalid_argument("unknown moment in the frame");
+        }
+    });
 }
 
 bool lapiz_task_on_completed(LapizTask* task, LapizTaskContinuation continuation) {

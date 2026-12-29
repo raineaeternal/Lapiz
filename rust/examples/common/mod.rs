@@ -53,3 +53,8 @@ pub fn init_logging(tag: &str) {
     paper2_tracing::init_paper_tracing(Some(tag.to_string()))
         .expect("failed to install the paper tracing subscriber");
 }
+
+// paper2_tracing leaves linking paper to the mod.
+#[cfg(target_os = "android")]
+#[link(name = "paper2_scotland2")]
+unsafe extern "C" {}

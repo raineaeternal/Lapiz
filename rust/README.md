@@ -35,7 +35,7 @@ To link against a Lapiz you built yourself instead of the released one, set `LAP
 ```sh
 cmake --build build                       # in the repo root
 cd rust
-LAPIZ_LIB_DIR=../build cargo ndk -t arm64-v8a build --release --examples
+LAPIZ_LIB_DIR=../build cargo ndk -t arm64-v8a build --release --examples --features tokio
 ```
 
 Changing the C API means editing `shared/capi/lapiz_c.h`, `src/capi/lapiz_c.cpp` and the wrappers here together. Keep the header ABI-stable: add functions instead of changing existing ones.
@@ -84,7 +84,7 @@ zenjector.install(Location::PLAYER, |container| {
 
 ## Async
 
-`task::UnityExecutor` runs futures on the Unity main thread. Bind it into a Zenject container, which polls it every frame. When the container is disposed, the executor's unfinished tasks are cancelled.
+`task::UnityExecutor` runs futures on the Unity main thread. Install it into a Zenject container, which polls it every frame. All mods share one executor per container, so `install` returns the one that is already there, if any. When the container is disposed, the executor's unfinished tasks are cancelled.
 
 ```rust
 use std::time::Duration;
@@ -175,7 +175,7 @@ main.spawn(async move {
 });
 ```
 
-These add two steps to Unity's player loop, as C#'s UniTask does. If another mod replaces the player loop, the executor adds them again within about a second.
+For these, Lapiz adds two steps to Unity's player loop, which all mods share, as C#'s UniTask does. If another mod replaces the player loop, Lapiz adds them again within about a second.
 
 ### Rust futures in C#
 
@@ -194,7 +194,7 @@ let task = main.spawn(async { check_level().await }).into_il2cpp_task()?;
 
 ### With Tokio or another runtime
 
-These futures work on any runtime. An executor task can await another runtime's join handle, and `UnityExecutor::run` goes the other way. The `tokio` feature adds a builder for a runtime that your mod owns:
+These futures work on any runtime. An executor task can await another runtime's join handle, and `UnityExecutor::run` goes the other way. The `tokio` feature adds a builder for a runtime that your mod owns. Unlike the executor, mods cannot share it, because each mod has its own copy of Tokio:
 
 ```rust
 let tokio = task::tokio_builder().worker_threads(2).build()?;

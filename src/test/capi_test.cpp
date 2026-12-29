@@ -76,3 +76,55 @@ TEST(capi_injected_slot_starts_empty) {
     }
     LOG_OK("lapiz_injected_slot_new returns an empty slot");
 }
+
+namespace {
+    std::atomic_int runs = 0;
+    void CountRun(void*) { runs++; }
+    std::atomic_int runnableDrops = 0;
+    void CountRunnableDrop(void*) { runnableDrops++; }
+
+    void EndOfFrameReached(void*) { LOG_OK("lapiz_frame_wait ran at the end of the frame"); }
+    void EndOfFrameDropped(void*) { LOG_FAIL("lapiz_frame_wait dropped its work"); }
+
+    void ExecutorRan(void*) {
+        LOG_OK("the executor ran pushed work");
+        LapizRunnable wait{.run = EndOfFrameReached, .drop = EndOfFrameDropped, .user_data = nullptr};
+        if (!lapiz_frame_wait(LAPIZ_FRAME_END, wait)) LOG_FAIL("lapiz_frame_wait failed: {}", lapiz_last_error());
+    }
+    void ExecutorDropped(void*) { LOG_FAIL("the executor dropped pushed work"); }
+
+    std::atomic_bool executorTested = false;
+    void InstallExecutor(LapizInstallFn*, LapizDiContainer* container) {
+        if (executorTested.exchange(true)) return;
+        auto first = lapiz_executor_install(container);
+        // A second mod does the same, and must get the first one's executor.
+        auto second = lapiz_executor_install(container);
+        if (!first || first != second || first != lapiz_executor_resolve(container)) {
+            LOG_FAIL("mods do not share the executor: {} and {}", fmt::ptr(first), fmt::ptr(second));
+            return;
+        }
+        LOG_OK("mods share the executor");
+        auto queue = lapiz_executor_queue(first);
+        lapiz_task_queue_push(queue, {.run = ExecutorRan, .drop = ExecutorDropped, .user_data = nullptr});
+        // What was pushed still runs.
+        lapiz_task_queue_free(queue);
+    }
+}
+
+TEST(capi_executor) {
+    LapizInstallCallback callback{.invoke = InstallExecutor, .user_data = nullptr, .drop = nullptr};
+    if (!lapiz_zenjector_install(GetZenjector(), LAPIZ_LOCATION_MENU, callback)) {
+        LOG_FAIL("lapiz_zenjector_install failed: {}", lapiz_last_error());
+    }
+}
+
+TEST(capi_frame_wait_rejects_unknown_moments) {
+    runs = 0;
+    runnableDrops = 0;
+    LapizRunnable runnable{.run = CountRun, .drop = CountRunnableDrop, .user_data = nullptr};
+    if (lapiz_frame_wait(1000, runnable) || !lapiz_last_error() || runs != 0 || runnableDrops != 1) {
+        LOG_FAIL("lapiz_frame_wait accepted an unknown moment, or did not drop its work once");
+        return;
+    }
+    LOG_OK("lapiz_frame_wait rejects unknown moments and drops the work");
+}

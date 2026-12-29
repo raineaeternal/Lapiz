@@ -53,7 +53,8 @@ typedef struct LapizHookHandle LapizHookHandle;                           /* Lap
 typedef struct LapizInjectedSlot LapizInjectedSlot;                       /* native safe_ptr<Il2CppObject*> */
 typedef struct LapizTask LapizTask;                                       /* System.Threading.Tasks.Task */
 typedef struct LapizIEnumerator LapizIEnumerator;                         /* System.Collections.IEnumerator */
-typedef struct LapizMainThreadExecutor LapizMainThreadExecutor;           /* this mod's MainThreadExecutor */
+typedef struct LapizMainThreadExecutor LapizMainThreadExecutor;           /* Lapiz.Utilities.MainThreadExecutor */
+typedef struct LapizTaskQueue LapizTaskQueue;                             /* native, owned by the caller */
 
 /* ---- Lapiz::Zenject::Location (bit flags) ------------------------------- */
 
@@ -80,7 +81,6 @@ typedef struct LapizMutateFn LapizMutateFn;
 typedef struct LapizInstantiatedFn LapizInstantiatedFn;
 typedef struct LapizSaberFactoryFn LapizSaberFactoryFn;
 typedef struct LapizRedecorateFn LapizRedecorateFn;
-typedef struct LapizTaskQueue LapizTaskQueue;
 typedef struct LapizTaskSignal LapizTaskSignal;
 typedef struct LapizEnumeratorState LapizEnumeratorState;
 
@@ -129,13 +129,13 @@ typedef struct LapizEnumerator {
     void (*drop)(LapizEnumeratorState* user_data); /* on any thread */
 } LapizEnumerator;
 
-/* A Rust executor, owned by the il2cpp object it is installed as. */
-typedef struct LapizExecutor {
-    void (*tick)(const LapizTaskQueue* user_data);  /* once per frame, on the main thread */
-    void (*close)(const LapizTaskQueue* user_data); /* the container was disposed */
-    const LapizTaskQueue* user_data;
-    void (*drop)(const LapizTaskQueue* user_data);  /* the il2cpp object was collected */
-} LapizExecutor;
+/* Work that runs once, on the main thread. Lapiz calls exactly one of `run` and
+ * `drop`, which frees `user_data`. `drop` can run on any thread. */
+typedef struct LapizRunnable {
+    void (*run)(void* user_data);
+    void (*drop)(void* user_data);
+    void* user_data;
+} LapizRunnable;
 
 /* ---- errors ------------------------------------------------------------- */
 
@@ -295,25 +295,42 @@ LAPIZ_EXPORT Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot
 
 /* ---- async -------------------------------------------------------------- */
 
-/* Binds `executor` into `container` as a MainThreadExecutor, an il2cpp object
- * that Zenject ticks and disposes. Call from a Zenject install callback. */
-LAPIZ_EXPORT bool lapiz_executor_install(LapizDiContainer* container, LapizExecutor executor);
+/* All mods share one MainThreadExecutor per container: an il2cpp object that
+ * Zenject ticks, and that runs what mods push to its queue. Mods never see each
+ * other's work, so they can be built with different languages and versions. */
 
-/* Makes Unity call `fixed_update` after each physics step, where it resumes
- * WaitForFixedUpdate, and `end_of_frame` once a frame is rendered. Adds only what
- * is missing, so call it again if something else may have replaced the player
- * loop. Takes effect on the next frame. Main thread only. */
-LAPIZ_EXPORT bool lapiz_player_loop_install(void (*fixed_update)(void), void (*end_of_frame)(void));
+/* The MainThreadExecutor bound in `container` or its closest parent that has one.
+ * If there is none, binds one into `container`. Call from a Zenject install
+ * callback. NULL on error. */
+LAPIZ_EXPORT LapizMainThreadExecutor* lapiz_executor_install(LapizDiContainer* container);
 
-/* The MainThreadExecutor bound in `container` or one of its parents. NULL with
- * no error set if there is none. */
+/* The same, but NULL with no error set if there is none. */
 LAPIZ_EXPORT LapizMainThreadExecutor* lapiz_executor_resolve(LapizDiContainer* container);
 
-/* The class of this mod's MainThreadExecutor, or NULL on error. */
+/* The class of MainThreadExecutor, or NULL on error. */
 LAPIZ_EXPORT const Il2CppClass* lapiz_executor_class(void);
 
-/* The queue that `executor` was installed with, which it still owns. */
-LAPIZ_EXPORT const LapizTaskQueue* lapiz_executor_queue(const LapizMainThreadExecutor* executor);
+/* A new handle to the executor's queue, which can outlive the executor. Free it
+ * with lapiz_task_queue_free. NULL on error. */
+LAPIZ_EXPORT LapizTaskQueue* lapiz_executor_queue(const LapizMainThreadExecutor* executor);
+
+/* Runs `runnable` on the next frame. Drops it if the executor's container was
+ * disposed, or is before then. Call from any thread. Does not change
+ * lapiz_last_error. */
+LAPIZ_EXPORT void lapiz_task_queue_push(const LapizTaskQueue* queue, LapizRunnable runnable);
+
+/* Frees the handle. What was pushed still runs. */
+LAPIZ_EXPORT void lapiz_task_queue_free(LapizTaskQueue* queue);
+
+typedef uint32_t LapizFrameMoment;
+
+#define LAPIZ_FRAME_FIXED_UPDATE 0 /* after a physics step, like WaitForFixedUpdate */
+#define LAPIZ_FRAME_END 1          /* once the frame is rendered, like WaitForEndOfFrame */
+
+/* Runs `runnable` the next time that Unity reaches `moment`, and right after it
+ * what it pushed to a task queue. Fails if no MainThreadExecutor was ever
+ * installed. Call from any thread. */
+LAPIZ_EXPORT bool lapiz_frame_wait(LapizFrameMoment moment, LapizRunnable runnable);
 
 /* Invokes `continuation` when `task` completes, on whichever thread C# picks.
  * Also works if it has already completed. */

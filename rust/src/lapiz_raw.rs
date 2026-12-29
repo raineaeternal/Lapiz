@@ -17,7 +17,7 @@ mod bindings {
 pub use bindings::*;
 
 /// The C functions without `unsafe`: each wrapper makes one call, converts its
-/// pointers and strings, and reads the shim's error. Anything more belongs in
+/// pointers and strings, and reads Lapiz's error. Anything more belongs in
 /// the module that uses it.
 ///
 /// Managed objects are [`NonNullGc`], or [`Gc`] where null has a meaning.
@@ -56,10 +56,11 @@ pub(crate) mod safe {
     };
     #[cfg(feature = "async")]
     use super::{
-        LapizEnumerator, LapizExecutor, LapizIEnumerator, LapizMainThreadExecutor, LapizTask,
-        LapizTaskContinuation, LapizTaskQueue, lapiz_enumerator_new, lapiz_executor_class,
-        lapiz_executor_install, lapiz_executor_queue, lapiz_executor_resolve,
-        lapiz_player_loop_install, lapiz_task_on_completed,
+        LapizEnumerator, LapizFrameMoment, LapizIEnumerator, LapizMainThreadExecutor,
+        LapizRunnable, LapizTask, LapizTaskContinuation, LapizTaskQueue, lapiz_enumerator_new,
+        lapiz_executor_class, lapiz_executor_install, lapiz_executor_queue,
+        lapiz_executor_resolve, lapiz_frame_wait, lapiz_task_on_completed, lapiz_task_queue_free,
+        lapiz_task_queue_push,
     };
     use libil2cpp::{Gc, NonNullGc};
 
@@ -80,12 +81,13 @@ pub(crate) mod safe {
         (value.as_ptr().cast(), value.len())
     }
 
+    #[cfg(feature = "async")]
     fn has_error() -> bool {
         // SAFETY: returns NULL or a thread-local C string owned by the shim.
         !unsafe { lapiz_last_error() }.is_null()
     }
 
-    /// Copies the shim's error for the last call on this thread.
+    /// Copies Lapiz's error for the last call on this thread.
     pub(crate) fn last_error_message() -> String {
         // SAFETY: returns NULL or a NUL-terminated string that stays valid
         // until the next lapiz_* call on this thread. We copy it immediately.
@@ -400,28 +402,16 @@ pub(crate) mod safe {
         Gc::new(unsafe { lapiz_injected_slot_get(slot.as_ptr()) })
     }
 
-    /// Binds a Rust executor into a container as a MainThreadExecutor.
+    /// The executor in `container` or its closest parent. Binds one if there is none.
     #[cfg(feature = "async")]
     pub fn executor_install(
         container: NonNullGc<LapizDiContainer>,
-        executor: LapizExecutor,
-    ) -> Result<()> {
-        // SAFETY: `container` is non-null and the shim owns `executor`.
-        check(unsafe { lapiz_executor_install(raw_ptr(container), executor) })
+    ) -> Result<NonNullGc<LapizMainThreadExecutor>> {
+        // SAFETY: `container` is non-null.
+        check_ptr(unsafe { lapiz_executor_install(raw_ptr(container)) })
     }
 
-    /// Makes Unity call these after each physics step and each rendered frame.
-    /// Only call this on the Unity main thread.
-    #[cfg(feature = "async")]
-    pub fn player_loop_install(
-        fixed_update: extern "C" fn(),
-        end_of_frame: extern "C" fn(),
-    ) -> Result<()> {
-        // SAFETY: the shim keeps the functions, which are never unloaded.
-        check(unsafe { lapiz_player_loop_install(Some(fixed_update), Some(end_of_frame)) })
-    }
-
-    /// This mod's executor in `container` or its closest parent, if any.
+    /// The executor in `container` or its closest parent, if any.
     #[cfg(feature = "async")]
     pub fn executor_resolve(
         container: NonNullGc<LapizDiContainer>,
@@ -430,26 +420,48 @@ pub(crate) mod safe {
         let ptr = unsafe { lapiz_executor_resolve(raw_ptr(container)) };
         match NonNullGc::new(ptr) {
             Some(executor) => Ok(Some(executor)),
-            // The shim clears its error at the start of every call, so a null
+            // Lapiz clears its error at the start of the call, so a null
             // result with no error means "not installed", not a failure.
             None if !has_error() => Ok(None),
             None => Err(Error::last()),
         }
     }
 
-    /// The class of this mod's MainThreadExecutor.
+    /// The class of MainThreadExecutor.
     #[cfg(feature = "async")]
     pub fn executor_class() -> Result<&'static Il2CppClass> {
         // SAFETY: returns null or a process-wide class that is never freed.
         unsafe { lapiz_executor_class().as_ref() }.ok_or_else(Error::last)
     }
 
-    /// The queue that `executor` was installed with, which it still owns.
+    /// A new handle to the executor's queue. Free it with [`task_queue_free`].
     #[cfg(feature = "async")]
-    pub fn executor_queue(executor: NonNullGc<LapizMainThreadExecutor>) -> NonNull<LapizTaskQueue> {
+    pub fn executor_queue(
+        executor: NonNullGc<LapizMainThreadExecutor>,
+    ) -> Result<NonNull<LapizTaskQueue>> {
         // SAFETY: `executor` is non-null and still alive.
-        NonNull::new(unsafe { lapiz_executor_queue(raw_ptr(executor)) }.cast_mut())
-            .expect("lapiz_executor_queue returned null")
+        check_ptr(unsafe { lapiz_executor_queue(raw_ptr(executor)) })
+    }
+
+    /// Queues `runnable` for the next frame, on any thread.
+    #[cfg(feature = "async")]
+    pub fn task_queue_push(queue: NonNull<LapizTaskQueue>, runnable: LapizRunnable) {
+        // SAFETY: `queue` is live, and Lapiz owns `runnable`.
+        unsafe { lapiz_task_queue_push(queue.as_ptr(), runnable) }
+    }
+
+    /// Frees a handle from [`executor_queue`].
+    #[cfg(feature = "async")]
+    pub fn task_queue_free(queue: NonNull<LapizTaskQueue>) {
+        // SAFETY: the caller gives up its live handle.
+        unsafe { lapiz_task_queue_free(queue.as_ptr()) }
+    }
+
+    /// Runs `runnable` the next time that Unity reaches `moment`.
+    #[cfg(feature = "async")]
+    pub fn frame_wait(moment: LapizFrameMoment, runnable: LapizRunnable) -> Result<()> {
+        // SAFETY: Lapiz owns `runnable`, and checks `moment`.
+        check(unsafe { lapiz_frame_wait(moment, runnable) })
     }
 
     /// Invokes `continuation` when `task` completes.
@@ -467,5 +479,108 @@ pub(crate) mod safe {
     pub fn enumerator_new(enumerator: LapizEnumerator) -> Result<NonNullGc<LapizIEnumerator>> {
         // SAFETY: the shim owns `enumerator`.
         check_ptr(unsafe { lapiz_enumerator_new(enumerator) })
+    }
+}
+
+/// Lapiz's task queue and frame steps for tests on a PC, which has no
+/// `liblapiz.so`. They behave like `src/utilities/TaskQueue.cpp`.
+#[cfg(all(test, feature = "async"))]
+pub(crate) mod fake {
+    use std::{cell::RefCell, mem, ptr::NonNull, sync::Mutex};
+
+    use super::{LapizFrameMoment, LapizRunnable, LapizTaskQueue};
+
+    struct Work(LapizRunnable);
+
+    // SAFETY: the C API lets any thread push, run or drop it.
+    unsafe impl Send for Work {}
+
+    impl Work {
+        fn run(self) {
+            let raw = mem::ManuallyDrop::new(self);
+            // SAFETY: runs or drops only once, as the C API says.
+            unsafe { raw.0.run.unwrap()(raw.0.user_data) }
+        }
+    }
+
+    impl Drop for Work {
+        fn drop(&mut self) {
+            // SAFETY: as in `run`.
+            unsafe { self.0.drop.unwrap()(self.0.user_data) }
+        }
+    }
+
+    type Queue = Mutex<Option<Vec<Work>>>;
+
+    // Already const; the lint misfires on Android's thread_local expansion.
+    thread_local! {
+        #[allow(clippy::missing_const_for_thread_local)]
+        static WOKEN: RefCell<Option<Vec<Work>>> = const { RefCell::new(None) };
+        /// Per test, as each runs on its own thread.
+        #[allow(clippy::missing_const_for_thread_local)]
+        static WAITING: RefCell<Vec<(LapizFrameMoment, Work)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub fn queue_new() -> NonNull<LapizTaskQueue> {
+        let queue: Box<Queue> = Box::new(Mutex::new(Some(Vec::new())));
+        NonNull::from(Box::leak(queue)).cast()
+    }
+
+    fn queue<'a>(queue: NonNull<LapizTaskQueue>) -> &'a Queue {
+        // SAFETY: comes from `queue_new`, and tests keep it alive.
+        unsafe { queue.cast().as_ref() }
+    }
+
+    pub fn queue_run(handle: NonNull<LapizTaskQueue>) {
+        let ready = queue(handle).lock().unwrap().as_mut().map(mem::take);
+        ready.into_iter().flatten().for_each(Work::run);
+    }
+
+    pub fn queue_close(handle: NonNull<LapizTaskQueue>) {
+        let ready = queue(handle).lock().unwrap().take();
+        drop(ready);
+    }
+
+    /// Unity reaches `moment`.
+    pub fn frame_run(moment: LapizFrameMoment) {
+        let (now, later) = WAITING.take().into_iter().partition(|(m, _)| *m == moment);
+        WAITING.set(later);
+        let now: Vec<_> = now;
+        WOKEN.set(Some(Vec::new()));
+        now.into_iter().for_each(|(_, work)| work.run());
+        WOKEN.take().into_iter().flatten().for_each(Work::run);
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn lapiz_task_queue_push(handle: *const LapizTaskQueue, runnable: LapizRunnable) {
+        let work = Work(runnable);
+        let mut ready = queue(NonNull::new(handle.cast_mut()).unwrap()).lock().unwrap();
+        let rejected = match &mut *ready {
+            Some(ready) => {
+                WOKEN.with_borrow_mut(|woken| woken.as_mut().unwrap_or(ready).push(work));
+                None
+            }
+            None => Some(work),
+        };
+        // Dropping work can push more, which locks the queue again.
+        drop(ready);
+        drop(rejected);
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn lapiz_task_queue_free(handle: *mut LapizTaskQueue) {
+        // SAFETY: comes from `queue_new`, and is freed once.
+        drop(unsafe { Box::from_raw(handle.cast::<Queue>()) });
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn lapiz_last_error() -> *const std::ffi::c_char {
+        std::ptr::null()
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn lapiz_frame_wait(moment: LapizFrameMoment, runnable: LapizRunnable) -> bool {
+        WAITING.with_borrow_mut(|waiting| waiting.push((moment, Work(runnable))));
+        true
     }
 }

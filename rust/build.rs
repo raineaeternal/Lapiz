@@ -23,7 +23,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if cfg!(feature = "link") && is_android {
         let libs = match env::var_os("LAPIZ_LIB_DIR") {
-            Some(dir) => manifest.join(dir),
+            Some(dir) => {
+                // The examples link paper, from Lapiz's own restore.
+                println!("cargo:rustc-link-search=native={}", manifest.join("../extern/libs").display());
+                manifest.join(dir)
+            }
             None => qpm::restore(&manifest, true)?.join("extern/libs"),
         };
         link(&libs)?;
@@ -79,7 +83,7 @@ fn generate_bindings(header: &Path, out: &Path, is_android: bool) -> Result<(), 
     if cfg!(feature = "async") {
         builder = builder
             .blocklist_type(
-                "LapizTask|LapizMainThreadExecutor|LapizTaskQueue|LapizTaskSignal\
+                "LapizTask|LapizMainThreadExecutor|LapizTaskSignal\
                  |LapizIEnumerator|LapizEnumeratorState",
             )
             .raw_line("pub use ::bs_cordl::System::Threading::Tasks::Task as LapizTask;")
@@ -87,7 +91,7 @@ fn generate_bindings(header: &Path, out: &Path, is_android: bool) -> Result<(), 
             .raw_line(
                 "pub use crate::{coroutine::enumerator::State as LapizEnumeratorState, \
                  signal::Signal as LapizTaskSignal, \
-                 task::executor::{MainThreadExecutor as LapizMainThreadExecutor, Queue as LapizTaskQueue}};",
+                 task::executor::MainThreadExecutor as LapizMainThreadExecutor};",
             );
     }
 

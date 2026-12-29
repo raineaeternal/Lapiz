@@ -402,6 +402,8 @@ thread_local! {
     /// How a future tells the `IEnumerator` that is polling it what to yield. A
     /// future can only reach its poller through the waker, which cannot carry an
     /// object.
+    // Already const; the lint misfires on Android's thread_local expansion.
+    #[allow(clippy::missing_const_for_thread_local)]
     static SLOT: RefCell<Slot> = const { RefCell::new(Slot::Outside) };
 }
 

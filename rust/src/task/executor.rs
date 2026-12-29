@@ -1,19 +1,21 @@
 //! The main-thread executor: a run queue owned by a Zenject container, which
 //! empties it once per frame.
+//!
+//! The queue is in `liblapiz.so`, and all mods share it. Lapiz sees each task only as
+//! a [`raw::LapizRunnable`], so mods need not agree on a Rust version.
 
 use std::{
-    cell::RefCell,
+    ffi::c_void,
     future::Future,
-    mem,
     pin::Pin,
-    sync::{Arc, Mutex},
+    ptr::NonNull,
+    sync::Arc,
     task::{Context, Poll},
 };
 
 use async_task::{FallibleTask, Runnable};
-use libil2cpp::{Il2CppObject, unsafe_impl_reference_type};
+use libil2cpp::{Il2CppObject, NonNullGc, unsafe_impl_reference_type};
 
-use super::player_loop;
 use crate::{
     Error, Result,
     lapiz_raw as raw,
@@ -23,7 +25,8 @@ use crate::{
 /// Runs futures on the Unity main thread, for as long as the Zenject container
 /// it was installed into lives.
 ///
-/// This is a handle: clones share one executor, and any thread may use them.
+/// All mods share one executor per container. This is a handle to it, which any
+/// thread may use and clone.
 /// Get one from [`install`](Self::install), from [`resolve`](Self::resolve), or
 /// by injecting a [`MainThreadExecutor`] into an affinity hook.
 /// 
@@ -38,26 +41,19 @@ impl UnityExecutor {
     /// Binds an executor into `container`. Call this from a
     /// [`Zenjector::install`](crate::Zenjector::install) callback.
     ///
-    /// If this mod already has one in `container` or a parent of it, that one
-    /// is returned instead.
+    /// If `container` or a parent of it already has one, from this mod or another,
+    /// that one is returned instead.
     ///
     /// When the container is disposed, unfinished tasks are cancelled: at once
     /// if they are ready to run, otherwise when they next wake.
     pub fn install(container: &mut DiContainer) -> Result<Self> {
-        if let Some(existing) = Self::resolve(container)? {
-            return Ok(existing);
-        }
-        let executor = Self(Arc::default());
-        raw::safe::executor_install(container.into(), executor.clone().into_raw())?;
-        // TODO: Make this handled by lapiz
-        player_loop::install();
-        Ok(executor)
+        Self::of(raw::safe::executor_install(container.into())?)
     }
 
-    /// This mod's executor in `container` or its closest parent that has one.
+    /// The executor in `container` or its closest parent that has one.
     pub fn resolve(container: &mut DiContainer) -> Result<Option<Self>> {
         let object = raw::safe::executor_resolve(container.into())?;
-        Ok(object.map(|object| object.executor()))
+        object.map(Self::of).transpose()
     }
 
     /// Starts `future` on the main thread. It is first polled on the next frame.
@@ -112,13 +108,7 @@ pub struct MainThreadExecutor {
 impl MainThreadExecutor {
     /// The executor, which can outlive this object and move between threads.
     pub fn executor(&self) -> UnityExecutor {
-        let queue = raw::safe::executor_queue(self.into()).as_ptr();
-        // SAFETY: only `UnityExecutor::into_raw` makes these objects, and they own
-        // their queue until they are collected.
-        unsafe {
-            Arc::increment_strong_count(queue);
-            UnityExecutor(Arc::from_raw(queue))
-        }
+        UnityExecutor::of(self.into()).expect("the executor has a queue")
     }
 }
 
@@ -160,12 +150,17 @@ impl<T> Drop for JoinHandle<T> {
     }
 }
 
-// The class name differs in each mod, so ask the shim for the class.
-unsafe_impl_reference_type!(in ::libil2cpp for MainThreadExecutor.object => LapizRs.MainThreadExecutor {
-    raw::safe::executor_class().unwrap_or_else(|e| panic!("LapizRs.MainThreadExecutor: {e}"))
+// Asks Lapiz for the class, which also registers it if that has not happened yet.
+unsafe_impl_reference_type!(in ::libil2cpp for MainThreadExecutor.object => Lapiz.Utilities.MainThreadExecutor {
+    raw::safe::executor_class().unwrap_or_else(|e| panic!("Lapiz.Utilities.MainThreadExecutor: {e}"))
 });
 
 impl UnityExecutor {
+    fn of(object: NonNullGc<MainThreadExecutor>) -> Result<Self> {
+        let queue = raw::safe::executor_queue(object)?;
+        Ok(Self(Arc::new(Queue(queue))))
+    }
+
     /// Makes a task and queues it for its first poll. `async_task` calls the closure
     /// again on each wake, which is how a waiting task gets back in the queue.
     fn start<F>(&self, future: F) -> FallibleTask<F::Output>
@@ -178,89 +173,45 @@ impl UnityExecutor {
         runnable.schedule();
         task.fallible()
     }
-
-    /// Hands this executor to the shim, which ticks, closes and drops it.
-    fn into_raw(self) -> raw::LapizExecutor {
-        // SAFETY, for all three: the shim passes the pointer from
-        // `Arc::into_raw`, and calls `drop_queue` once, last.
-        // Once per frame: polls the tasks that are ready.
-        unsafe extern "C" fn tick(queue: *const Queue) {
-            player_loop::check();
-            unsafe { &*queue }.run();
-        }
-        // When the container is disposed: cancels the tasks.
-        unsafe extern "C" fn close(queue: *const Queue) {
-            unsafe { &*queue }.close();
-        }
-        // When the GC collects the C# object: gives up its share of the queue.
-        unsafe extern "C" fn drop_queue(queue: *const Queue) {
-            drop(unsafe { Arc::from_raw(queue) });
-        }
-        raw::LapizExecutor {
-            tick: Some(tick),
-            close: Some(close),
-            user_data: Arc::into_raw(self.0),
-            drop: Some(drop_queue),
-        }
-    }
 }
 
-thread_local! {
-    /// While [`run_woken`] wakes tasks, the ones it woke. `Queue::push` runs
-    /// inside `Waker::wake`, which cannot pass this as an argument.
-    static WOKEN: RefCell<Option<Vec<Runnable>>> = const { RefCell::new(None) };
-}
-
-/// Calls `wake`, then polls the executor tasks that it woke, instead of leaving
-/// them for the next frame. Only call this on the main thread.
-pub(super) fn run_woken(wake: impl FnOnce()) {
-    WOKEN.set(Some(Vec::new()));
-    wake();
-    for runnable in WOKEN.take().into_iter().flatten() {
-        runnable.run();
-    }
-}
-
-/// Tasks to poll on the next frame, or `None` once closed.
+/// A handle to a queue in Lapiz, which runs what is in it on the next frame.
 #[derive(Debug)]
-pub struct Queue(Mutex<Option<Vec<Runnable>>>);
+struct Queue(NonNull<raw::LapizTaskQueue>);
+
+// SAFETY: Lapiz locks the queue, and any thread may free the handle.
+unsafe impl Send for Queue {}
+unsafe impl Sync for Queue {}
 
 impl Queue {
-    /// Queues a task to be polled. Runs inside `Waker::wake`, on any thread, so the
-    /// task itself does not continue here but in [`run`](Self::run).
+    /// Queues a task to be polled, or cancels it if the executor's container was
+    /// disposed. Runs inside `Waker::wake`, on any thread, so the task itself does not
+    /// continue here.
     fn push(&self, runnable: Runnable) {
-        let rejected = match &mut *self.0.lock().unwrap() {
-            Some(ready) => {
-                WOKEN.with_borrow_mut(|woken| woken.as_mut().unwrap_or(ready).push(runnable));
-                None
-            }
-            None => Some(runnable),
-        };
-        // Dropping a runnable cancels its task, which can wake other tasks and
-        // so lock the queue again.
-        drop(rejected);
-    }
-
-    /// Polls every task that was ready when the frame began. Tasks woken
-    /// meanwhile wait for the next frame, so a task that wakes itself cannot
-    /// stall the game.
-    fn run(&self) {
-        let ready = self.0.lock().unwrap().as_mut().map(mem::take);
-        for runnable in ready.into_iter().flatten() {
-            runnable.run();
+        // SAFETY, for both: Lapiz passes the pointer from `Runnable::into_raw`, and
+        // calls only one of them, once.
+        unsafe extern "C" fn run(task: *mut c_void) {
+            unsafe { from_raw(task) }.run();
         }
-    }
-
-    /// Cancels the ready tasks. The others are cancelled when they next wake.
-    fn close(&self) {
-        let ready = self.0.lock().unwrap().take();
-        drop(ready);
+        unsafe extern "C" fn cancel(task: *mut c_void) {
+            drop(unsafe { from_raw(task) });
+        }
+        unsafe fn from_raw(task: *mut c_void) -> Runnable {
+            // SAFETY: as above, so it is not null.
+            unsafe { Runnable::from_raw(NonNull::new_unchecked(task.cast())) }
+        }
+        let runnable = raw::LapizRunnable {
+            run: Some(run),
+            drop: Some(cancel),
+            user_data: runnable.into_raw().as_ptr().cast(),
+        };
+        raw::safe::task_queue_push(self.0, runnable);
     }
 }
 
-impl Default for Queue {
-    fn default() -> Self {
-        Self(Mutex::new(Some(Vec::new())))
+impl Drop for Queue {
+    fn drop(&mut self) {
+        raw::safe::task_queue_free(self.0);
     }
 }
 
@@ -273,19 +224,20 @@ mod tests {
     use std::{
         future::{Future, pending},
         pin::pin,
+        sync::Arc,
         task::{Context, Poll, Waker},
     };
 
-    use super::UnityExecutor;
-    use crate::coroutine::yield_now;
+    use super::{Queue, UnityExecutor};
+    use crate::{coroutine::yield_now, lapiz_raw::fake as lapiz};
 
     impl UnityExecutor {
         pub(crate) fn for_test() -> Self {
-            Self(Default::default())
+            Self(Arc::new(Queue(lapiz::queue_new())))
         }
 
         pub(crate) fn run_frame(&self) {
-            self.0.run();
+            lapiz::queue_run(self.0.0);
         }
 
         /// Runs frames until `future`, which is polled here, finishes.
@@ -296,7 +248,7 @@ mod tests {
                 if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
                     return output;
                 }
-                self.0.run();
+                self.run_frame();
                 std::thread::yield_now();
             }
         }
@@ -306,9 +258,9 @@ mod tests {
     fn spawned_task_resumes_on_the_next_frame() {
         let executor = UnityExecutor::for_test();
         let handle = executor.spawn(yield_now());
-        executor.0.run();
+        executor.run_frame();
         assert!(!handle.is_finished());
-        executor.0.run();
+        executor.run_frame();
         assert!(handle.is_finished());
     }
 
@@ -322,7 +274,7 @@ mod tests {
     fn closing_cancels_ready_and_new_tasks() {
         let executor = UnityExecutor::for_test();
         let ready = executor.spawn(pending::<()>());
-        executor.0.close();
+        lapiz::queue_close(executor.0.0);
         let new = executor.spawn(async {});
         assert!(executor.run_until(ready).is_err());
         assert!(executor.run_until(new).is_err());
