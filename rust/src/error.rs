@@ -1,16 +1,25 @@
 use std::{
-    ffi::CStr,
     fmt::{self, Display, Formatter},
+    hash::{Hash, Hasher},
     ptr::NonNull,
 };
+
+use bs_cordl::System::Exception;
+use libil2cpp::{Gc, Il2CppException, NonNullGc, SafePtr};
 
 use crate::lapiz_raw;
 
 /// An error reported by Lapiz, usually the message of a C++ exception that the
-/// shim caught (for example `std::invalid_argument` for a bad saber prefab).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// shim caught (for example `std::invalid_argument` for a bad saber prefab), or
+/// a C# exception.
+///
+/// The exceptions that `bs_cordl` calls return convert to this with `?`. Two
+/// errors are equal if they have the same message and the same exception object.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
     message: String,
+    /// Rooted, because errors are kept where the GC cannot see them.
+    exception: Option<SafePtr<Exception>>,
 }
 
 impl Error {
@@ -19,21 +28,25 @@ impl Error {
         &self.message
     }
 
-    pub(crate) fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into() }
+    /// The C# exception this was made from, if any.
+    pub fn exception(&self) -> Option<&SafePtr<Exception>> {
+        self.exception.as_ref()
+    }
+
+    /// An error of your own, for example from another Rust error's text. In C# it
+    /// becomes a `System.Exception` with this message.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self { message: message.into(), exception: None }
+    }
+
+    /// An error for a C# exception, with a message of your own.
+    pub fn new_exception(message: impl Into<String>, exception: impl Into<SafePtr<Exception>>) -> Self {
+        Self { message: message.into(), exception: Some(exception.into()) }
     }
 
     /// Reads the shim's error for the last call on this thread.
     pub(crate) fn last() -> Self {
-        // SAFETY: returns NULL or a NUL-terminated string that stays valid until
-        // the next lapiz_* call on this thread; we copy it right away.
-        let ptr = unsafe { lapiz_raw::lapiz_last_error() };
-        let message = if ptr.is_null() {
-            "unknown Lapiz error".to_owned()
-        } else {
-            unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
-        };
-        Self { message }
+        Self::new(lapiz_raw::safe::last_error_message())
     }
 }
 
@@ -45,13 +58,26 @@ impl Display for Error {
 
 impl std::error::Error for Error {}
 
+/// With the exception's message, and the exception itself.
+impl From<Gc<Il2CppException>> for Error {
+    fn from(e: Gc<Il2CppException>) -> Self {
+        let Some(exception) = e.as_nonnull() else {
+            return Self::new("the C# exception is null");
+        };
+        // Root it first: making the message calls C#, which may run the GC. It is the
+        // same class, by libil2cpp's name.
+        let object = NonNullGc::from(NonNull::from(exception).cast::<Exception>());
+        let rooted = SafePtr::new(object);
+        Self::new_exception(exception.to_string(), rooted)
+    }
+}
+
+/// Only the message: equal errors have equal messages.
+impl Hash for Error {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.message.hash(state);
+    }
+}
+
 /// Result type of fallible Lapiz calls.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
-
-pub(crate) fn check(ok: bool) -> Result<()> {
-    if ok { Ok(()) } else { Err(Error::last()) }
-}
-
-pub(crate) fn check_ptr<T>(ptr: *mut T) -> Result<NonNull<T>> {
-    NonNull::new(ptr).ok_or_else(Error::last)
-}

@@ -1,0 +1,391 @@
+//! The C functions without `unsafe`: each wrapper makes one call, converts its
+//! pointers and strings, and reads Lapiz's error. Anything more belongs in
+//! the module that uses it.
+//!
+//! Managed objects are [`NonNullGc`], or [`Gc`] where null has a meaning.
+//! Native handles and classes are [`NonNull`]. The caller must only pass live
+//! ones, which is why this module is private to the crate.
+
+use std::{
+    ffi::CStr,
+    os::raw::c_char,
+    ptr::{self, NonNull},
+};
+
+use libil2cpp::{Gc, NonNullGc};
+
+use super::*;
+use crate::{Error, ModInfo, Result};
+
+/// A Rust string as the `{data, len}` pair the shim takes.
+pub fn str_slice(value: &str) -> LapizStr {
+    LapizStr { data: value.as_ptr().cast(), len: value.len() }
+}
+
+fn str_ptr(value: &str) -> (*const c_char, usize) {
+    (value.as_ptr().cast(), value.len())
+}
+
+/// Copies Lapiz's error for the last call on this thread.
+pub fn last_error_message() -> String {
+    // SAFETY: returns NULL or a NUL-terminated string that stays valid
+    // until the next lapiz_* call on this thread. We copy it immediately.
+    let ptr = unsafe { lapiz_last_error() };
+    if ptr.is_null() {
+        "unknown Lapiz error".to_owned()
+    } else {
+        unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+    }
+}
+
+fn check(ok: bool) -> Result<()> {
+    if ok { Ok(()) } else { Err(Error::last()) }
+}
+
+/// `P` is `NonNull<T>` or `NonNullGc<T>`.
+fn check_ptr<T, P: From<NonNull<T>>>(ptr: *mut T) -> Result<P> {
+    NonNull::new(ptr).map(P::from).ok_or_else(Error::last)
+}
+
+fn raw_ptr<T>(object: NonNullGc<T>) -> *mut T {
+    NonNull::from(object).as_ptr()
+}
+
+/// Returns the zenjector for a mod, creating it on first use.
+pub fn zenjector_get(mod_info: &ModInfo) -> Result<NonNull<LapizZenjector>> {
+    let (mod_id, mod_id_len) = str_ptr(&mod_info.id);
+    let (version, version_len) = str_ptr(&mod_info.version);
+    let version_long = mod_info.version_long as u64;
+    // SAFETY: the strings are borrowed for the call, which copies them.
+    check_ptr(unsafe {
+        lapiz_zenjector_get(mod_id, mod_id_len, version, version_len, version_long)
+    })
+}
+
+/// Runs `callback` with the container of every installer at `location`.
+pub fn zenjector_install(
+    zenjector: NonNull<LapizZenjector>,
+    location: LapizLocation,
+    callback: LapizInstallCallback,
+) -> Result<()> {
+    // SAFETY: `zenjector` is non-null and `callback` is owned by the shim.
+    check(unsafe { lapiz_zenjector_install(zenjector.as_ptr(), location, callback) })
+}
+
+/// Runs `callback` whenever `base_installer` installs its bindings.
+pub fn zenjector_install_with(
+    zenjector: NonNull<LapizZenjector>,
+    base_installer: NonNull<Il2CppClass>,
+    callback: LapizInstallCallback,
+) -> Result<()> {
+    // SAFETY: both pointers are non-null and `callback` is owned by the shim.
+    check(unsafe {
+        lapiz_zenjector_install_with(zenjector.as_ptr(), base_installer.as_ptr(), callback)
+    })
+}
+
+/// Installs `installer` at `location`.
+pub fn zenjector_install_installer(
+    zenjector: NonNull<LapizZenjector>,
+    installer: NonNull<Il2CppClass>,
+    location: LapizLocation,
+    parameters: Option<NonNullGc<Il2CppArray>>,
+) -> Result<()> {
+    let parameters = parameters.map_or(ptr::null_mut(), raw_ptr);
+    // SAFETY: the handles are non-null; `parameters` may be null by contract.
+    check(unsafe {
+        lapiz_zenjector_install_installer(
+            zenjector.as_ptr(),
+            installer.as_ptr(),
+            location,
+            parameters,
+        )
+    })
+}
+
+/// Installs `installer` alongside `base_installer`.
+pub fn zenjector_install_installer_with(
+    zenjector: NonNull<LapizZenjector>,
+    installer: NonNull<Il2CppClass>,
+    base_installer: NonNull<Il2CppClass>,
+    parameters: Option<NonNullGc<Il2CppArray>>,
+) -> Result<()> {
+    let parameters = parameters.map_or(ptr::null_mut(), raw_ptr);
+    // SAFETY: the handles are non-null; `parameters` may be null by contract.
+    check(unsafe {
+        lapiz_zenjector_install_installer_with(
+            zenjector.as_ptr(),
+            installer.as_ptr(),
+            base_installer.as_ptr(),
+            parameters,
+        )
+    })
+}
+
+/// Passes the instance named by `contract` to `callback`.
+pub fn zenjector_mutate(
+    zenjector: NonNull<LapizZenjector>,
+    ty: NonNull<Il2CppClass>,
+    contract: &str,
+    callback: LapizMutateCallback,
+) -> Result<()> {
+    let (contract, contract_len) = str_ptr(contract);
+    // SAFETY: the handles are non-null, the string is borrowed for the
+    // call, and `callback` is owned by the shim.
+    check(unsafe {
+        lapiz_zenjector_mutate(
+            zenjector.as_ptr(),
+            ty.as_ptr(),
+            contract,
+            contract_len,
+            callback,
+        )
+    })
+}
+
+/// Binds the instance named by `contract` into the active container.
+pub fn zenjector_expose(
+    zenjector: NonNull<LapizZenjector>,
+    ty: NonNull<Il2CppClass>,
+    contract: &str,
+) -> Result<()> {
+    let (contract, contract_len) = str_ptr(contract);
+    // SAFETY: the handles are non-null and the string is borrowed for the call.
+    check(unsafe {
+        lapiz_zenjector_expose(zenjector.as_ptr(), ty.as_ptr(), contract, contract_len)
+    })
+}
+
+/// Binds a view controller created on a new GameObject. The binder keeps
+/// the returned binding chain alive.
+pub fn from_new_component_as_view_controller(
+    binder: &mut LapizFromBinder,
+    callback: LapizInstantiatedCallback,
+) -> Result<&mut LapizScopeConcreteIdArgConditionCopyNonLazyBinder> {
+    // SAFETY: the shim returns a live binding owned by `binder`.
+    check_ptr(unsafe {
+        lapiz_from_new_component_as_view_controller(ptr::from_mut(binder), callback)
+    })
+    .map(|result: NonNull<_>| unsafe { &mut *result.as_ptr() })
+}
+
+/// Binds a component created on a new GameObject. The binder keeps the
+/// returned binding chain alive.
+pub fn from_new_component_on_new_game_object<'a>(
+    binder: &'a mut LapizFromBinder,
+    game_object_info: Option<&mut LapizGameObjectCreationParameters>,
+) -> Result<&'a mut LapizNameTransformScopeConcreteIdArgConditionCopyNonLazyBinder> {
+    let info = game_object_info.map_or(ptr::null_mut(), ptr::from_mut);
+    // SAFETY: the shim returns a live binding owned by `binder`; `info`
+    // may be null by contract.
+    check_ptr(unsafe { lapiz_from_new_component_on_new_game_object(ptr::from_mut(binder), info) })
+        .map(|result: NonNull<_>| unsafe { &mut *result.as_ptr() })
+}
+
+/// Snapshots a transform and its descendants. The caller must free the
+/// result with [`object_state_container_free`].
+pub fn object_state_container_new(
+    main_parent: NonNullGc<LapizTransform>,
+) -> Result<NonNull<LapizObjectStateContainer>> {
+    // SAFETY: `main_parent` is non-null.
+    check_ptr(unsafe { lapiz_object_state_container_new(raw_ptr(main_parent)) })
+}
+
+/// Restores the snapshotted objects.
+pub fn object_state_container_revert(
+    container: NonNull<LapizObjectStateContainer>,
+) -> Result<()> {
+    // SAFETY: `container` is non-null and still owned by the caller.
+    check(unsafe { lapiz_object_state_container_revert(container.as_ptr()) })
+}
+
+/// Frees a snapshot made by [`object_state_container_new`].
+pub fn object_state_container_free(container: NonNull<LapizObjectStateContainer>) {
+    // SAFETY: `container` is non-null and ownership is passed to the shim.
+    unsafe { lapiz_object_state_container_free(container.as_ptr()) }
+}
+
+/// Creates a redecorator registration. Bind it with
+/// [`redecorator_registration_bind`].
+pub fn redecorator_registration_new(
+    contract: &str,
+    prefab_type: NonNullGc<Il2CppReflectionType>,
+    container_type: NonNullGc<Il2CppReflectionType>,
+    priority: i32,
+    chain: bool,
+    callback: LapizRedecorateCallback,
+) -> Result<NonNullGc<LapizRedecoratorRegistration>> {
+    let (contract, contract_len) = str_ptr(contract);
+    // SAFETY: the type handles are non-null, the string is borrowed for the
+    // call, and `callback` is owned by the shim.
+    check_ptr(unsafe {
+        lapiz_redecorator_registration_new(
+            contract,
+            contract_len,
+            raw_ptr(prefab_type),
+            raw_ptr(container_type),
+            priority,
+            chain,
+            callback,
+        )
+    })
+}
+
+/// Binds a redecorator registration into a container.
+pub fn redecorator_registration_bind(
+    registration: NonNullGc<LapizRedecoratorRegistration>,
+    container: NonNullGc<LapizDiContainer>,
+) -> Result<()> {
+    // SAFETY: both handles are non-null.
+    check(unsafe {
+        lapiz_redecorator_registration_bind(raw_ptr(registration), raw_ptr(container))
+    })
+}
+
+/// Creates a saber registration from one or two model classes. `right`
+/// being `None` uses `left` for both hands.
+pub fn saber_model_registration_from_type(
+    left: NonNull<Il2CppClass>,
+    right: Option<NonNull<Il2CppClass>>,
+    priority: i32,
+) -> Result<NonNullGc<LapizSaberModelRegistrationWrapper>> {
+    let right = right.map_or(ptr::null(), |class| class.as_ptr().cast_const());
+    // SAFETY: `left` is non-null; `right` may be null by contract.
+    check_ptr(unsafe {
+        lapiz_saber_model_registration_from_type(left.as_ptr(), right, priority)
+    })
+}
+
+/// Creates a saber registration from one or two prefabs. `right` being
+/// `None` uses `left` for both hands.
+pub fn saber_model_registration_from_prefab(
+    left: NonNullGc<LapizSaberModelController>,
+    right: Option<NonNullGc<LapizSaberModelController>>,
+    priority: i32,
+) -> Result<NonNullGc<LapizSaberModelRegistrationWrapper>> {
+    let right = right.map_or(ptr::null_mut(), raw_ptr);
+    // SAFETY: `left` is non-null; `right` may be null by contract.
+    check_ptr(unsafe {
+        lapiz_saber_model_registration_from_prefab(raw_ptr(left), right, priority)
+    })
+}
+
+/// Creates a saber registration from one or two factories. A `right` with no
+/// `invoke` uses `left` for both hands.
+pub fn saber_model_registration_from_factory(
+    left: LapizSaberModelFactory,
+    right: LapizSaberModelFactory,
+    priority: i32,
+) -> Result<NonNullGc<LapizSaberModelRegistrationWrapper>> {
+    // SAFETY: both callbacks are owned by the shim.
+    check_ptr(unsafe {
+        lapiz_saber_model_registration_from_factory(left, right, priority)
+    })
+}
+
+/// Binds a saber registration into a container.
+pub fn saber_model_registration_bind(
+    registration: NonNullGc<LapizSaberModelRegistrationWrapper>,
+    container: NonNullGc<LapizDiContainer>,
+) -> Result<()> {
+    // SAFETY: both handles are non-null.
+    check(unsafe {
+        lapiz_saber_model_registration_bind(raw_ptr(registration), raw_ptr(container))
+    })
+}
+
+/// Installs an affinity hook and returns its handle.
+pub fn affinity_hook_install(
+    hook: &LapizAffinityHook,
+    container: NonNullGc<LapizDiContainer>,
+) -> Result<NonNullGc<LapizHookHandle>> {
+    // SAFETY: the descriptor and container are borrowed for the call, which
+    // copies everything it needs.
+    check_ptr(unsafe { lapiz_affinity_hook_install(hook, raw_ptr(container)) })
+}
+
+/// Whether an affinity hook is currently installed.
+pub fn hook_handle_is_installed(handle: NonNullGc<LapizHookHandle>) -> bool {
+    // SAFETY: `handle` is non-null and still alive.
+    unsafe { lapiz_hook_handle_is_installed(raw_ptr(handle)) }
+}
+
+/// Uninstalls an affinity hook before its container is disposed.
+pub fn hook_handle_uninstall(handle: NonNullGc<LapizHookHandle>) -> bool {
+    // SAFETY: `handle` is non-null and still alive.
+    unsafe { lapiz_hook_handle_uninstall(raw_ptr(handle)) }
+}
+
+/// Allocates an empty injection slot. Create these in statics.
+pub fn injected_slot_new() -> NonNull<LapizInjectedSlot> {
+    // SAFETY: the shim allocates a slot or aborts; it does not return null.
+    NonNull::new(unsafe { lapiz_injected_slot_new() })
+        .expect("lapiz_injected_slot_new returned null")
+}
+
+/// The slot's object, or null while its hook is not installed.
+pub fn injected_slot_get(
+    slot: NonNull<LapizInjectedSlot>,
+) -> Gc<Il2CppObject> {
+    // SAFETY: `slot` is non-null and remains alive for the process.
+    Gc::new(unsafe { lapiz_injected_slot_get(slot.as_ptr()) })
+}
+
+/// A new handle to the global executor's queue. Free it with [`task_queue_free`].
+#[cfg(feature = "async")]
+pub fn unity_main_thread_executor() -> Result<NonNull<LapizTaskQueue>> {
+    // SAFETY: has no arguments, and any thread may call it.
+    check_ptr(unsafe { lapiz_unity_main_thread_executor() })
+}
+
+/// A new handle to the queue of `mod_id`'s executor in exactly this container, which
+/// this binds on first use. Free it with [`task_queue_free`].
+#[cfg(feature = "async")]
+pub fn main_thread_scoped_executor(
+    container: NonNullGc<LapizDiContainer>,
+    mod_id: &str,
+) -> Result<NonNull<LapizTaskQueue>> {
+    let (mod_id, mod_id_len) = str_ptr(mod_id);
+    // SAFETY: `container` is non-null, and Lapiz copies the string.
+    check_ptr(unsafe {
+        lapiz_main_thread_scoped_executor(raw_ptr(container), mod_id, mod_id_len)
+    })
+}
+
+/// Queues `runnable` for the next frame, on any thread.
+#[cfg(feature = "async")]
+pub fn task_queue_push(queue: NonNull<LapizTaskQueue>, runnable: LapizRunnable) {
+    // SAFETY: `queue` is live, and Lapiz owns `runnable`.
+    unsafe { lapiz_task_queue_push(queue.as_ptr(), runnable) }
+}
+
+/// Frees a handle to a queue.
+#[cfg(feature = "async")]
+pub fn task_queue_free(queue: NonNull<LapizTaskQueue>) {
+    // SAFETY: the caller gives up its live handle.
+    unsafe { lapiz_task_queue_free(queue.as_ptr()) }
+}
+
+/// Runs `runnable` the next time that Unity reaches `moment`.
+#[cfg(feature = "async")]
+pub fn frame_wait(moment: LapizFrameMoment, runnable: LapizRunnable) -> Result<()> {
+    // SAFETY: Lapiz owns `runnable`, and checks `moment`.
+    check(unsafe { lapiz_frame_wait(moment, runnable) })
+}
+
+/// Runs `runnable` when `task` completes.
+#[cfg(feature = "async")]
+pub fn task_on_completed(
+    task: NonNullGc<LapizTask>,
+    runnable: LapizRunnable,
+) -> Result<()> {
+    // SAFETY: `task` is non-null and Lapiz owns `runnable`.
+    check(unsafe { lapiz_task_on_completed(raw_ptr(task), runnable) })
+}
+
+/// A new C# coroutine that runs `enumerator`.
+#[cfg(feature = "async")]
+pub fn enumerator_new(enumerator: LapizEnumerator) -> Result<NonNullGc<LapizIEnumerator>> {
+    // SAFETY: the shim owns `enumerator`.
+    check_ptr(unsafe { lapiz_enumerator_new(enumerator) })
+}

@@ -9,47 +9,19 @@
 //! Lapiz ships one registration per prefab field (see its
 //! `objects/Beatmap.hpp` and `objects/Multiplayer.hpp`); any of those field
 //! names and container types work the same way here.
-#![cfg(target_os = "android")]
-
 mod common;
 
 use lapiz_rs::{
     Location, RedecoratorRegistration,
-    libil2cpp::{Gc, Il2CppObject, RefType, unsafe_impl_reference_type, unsafe_impl_value_type},
+    bs_cordl::{
+        GlobalNamespace::{BeatmapObjectsInstaller, GameNoteController},
+        UnityEngine::Vector3,
+    },
+    libil2cpp::Gc,
 };
-use tracing::{error, info};
+use log::{error, info};
 
 common::example_mod!("lapiz-example-redecorate", "0.1.0");
-
-/// The prefab type: a normal note.
-#[repr(C)]
-pub struct GameNoteController {
-    object: Il2CppObject,
-}
-unsafe_impl_reference_type!(in lapiz_rs::libil2cpp for GameNoteController.object => GameNoteController);
-
-/// The type whose field holds the prefab.
-#[repr(C)]
-pub struct BeatmapObjectsInstaller {
-    object: Il2CppObject,
-}
-unsafe_impl_reference_type!(in lapiz_rs::libil2cpp for BeatmapObjectsInstaller.object => BeatmapObjectsInstaller);
-
-#[repr(C)]
-pub struct Transform {
-    object: Il2CppObject,
-}
-unsafe_impl_reference_type!(in lapiz_rs::libil2cpp for Transform.object => UnityEngine.Transform);
-
-/// A C# struct: declared field for field, and passed by value.
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-pub struct Vector3 {
-    x: f32,
-    y: f32,
-    z: f32,
-}
-unsafe_impl_value_type!(in lapiz_rs::libil2cpp for Vector3 => UnityEngine.Vector3);
 
 /// The prefab field on `BeatmapObjectsInstaller`, as in Lapiz's
 /// `BasicNoteRegistration`.
@@ -85,14 +57,14 @@ fn shrink(mut prefab: Gc<GameNoteController>) -> Gc<GameNoteController> {
     if let Some(note) = prefab.as_mut() {
         match set_scale(note, NOTE_SCALE) {
             Ok(()) => info!("note prefab scaled to {NOTE_SCALE}"),
-            Err(e) => error!("could not scale the note prefab: {e:?}"),
+            Err(e) => error!("could not scale the note prefab: {e}"),
         }
     }
     prefab
 }
 
-fn set_scale(note: &mut GameNoteController, scale: f32) -> lapiz_rs::libil2cpp::Result<()> {
-    let transform: &mut Transform = note.as_object_mut().invoke("get_transform", ())?;
+fn set_scale(note: &mut GameNoteController, scale: f32) -> lapiz_rs::Result<()> {
     let scale = Vector3 { x: scale, y: scale, z: scale };
-    transform.as_object_mut().invoke_void("set_localScale", (scale,))
+    note.get_transform()?.set_localScale(scale)?;
+    Ok(())
 }

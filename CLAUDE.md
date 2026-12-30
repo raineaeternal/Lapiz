@@ -40,13 +40,16 @@ Practical implications:
 - Treat the header as a stable ABI: add functions rather than changing existing ones. Mark each one `LAPIZ_EXPORT`, since Lapiz builds with `-fvisibility=hidden`.
 - C API code that needs private C++ members goes through `Lapiz::CApi::Access`, which those classes befriend.
 - C API calls catch C++ exceptions and report them through `lapiz_last_error()`. `src/test/capi_test.cpp` covers the error and callback-ownership paths.
-- Rust needs the nightly in `rust/rust-toolchain.toml`. Host `cargo test --workspace` needs no qpm2. For Android, `LAPIZ_LIB_DIR=../build` links the `liblapiz.so` you just built; otherwise `build.rs` restores the Lapiz version in `rust/qpm2.json`, so bump that with the root version when the C API changes.
+- Lapiz has two executors. `Lapiz::Utilities::UnityMainThreadExecutor` is global: a step in Unity's player loop runs its static queue for all mods, through soft restarts. `MainThreadScopedExecutor` is one for each container and mod, which Zenject ticks and disposes. All mods also share the two player loop steps behind `lapiz_frame_wait`. Mods are built separately, so they may only pass each other opaque callbacks (`LapizRunnable`): never let one mod's Rust types reach another through `liblapiz.so`.
+- `include/utilities/TaskQueue.hpp` uses no il2cpp, so it can be tested on a PC. The Rust host tests have no `liblapiz.so`, so what calls it is only tested on a headset.
+- `rust/` takes mod metadata as `scotland2_rs::ModInfo`, uses the game types of `bs_cordl`, and logs through `log` with paper2_log. Do not write our own versions of these. Lapiz is a mod that the modloader starts, so no mod calls its initialization, and nothing in the C API or `rust/` does it for them.
+- Rust needs the nightly in `rust/rust-toolchain.toml`. Host `cargo test --workspace` needs qpm2 only for scotland2_rs, whose `build.rs` restores its headers. For Android, `LAPIZ_LIB_DIR=../build` links the `liblapiz.so` you just built; otherwise `build.rs` restores the Lapiz version in `rust/qpm2.json`, so bump that with the root version when the C API changes.
 
 ```sh
 cd rust
-cargo test --workspace
+cargo test --workspace --all-features
 LAPIZ_LIB_DIR=../build cargo ndk -t arm64-v8a clippy --workspace --all-targets --all-features -- -D warnings
-LAPIZ_LIB_DIR=../build cargo ndk -t arm64-v8a build --release --examples
+LAPIZ_LIB_DIR=../build cargo ndk -t arm64-v8a build --release --examples --features tokio
 ```
 
 ## Known WIP gaps (branch `feat/affinity`)

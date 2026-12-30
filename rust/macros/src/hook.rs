@@ -1,124 +1,11 @@
+//! What `#[affinity_hook(...)]` expands to.
+
 use proc_macro2::TokenStream;
-use quote::{format_ident, quote};
-use syn::parse::{Parse, ParseStream};
-use syn::{
-    Attribute, Error, Expr, FnArg, Ident, ItemFn, LitStr, Pat, PatType, Path, ReturnType, Token,
-    Type,
-};
+use quote::{format_ident, quote, quote_spanned};
+use syn::spanned::Spanned;
+use syn::{Attribute, Error, FnArg, Ident, ItemFn, Pat, PatType, ReturnType, Type};
 
-/// What the hook replaces.
-enum Target {
-    /// `"Namespace", "Class", "Method"`
-    Names {
-        namespace: LitStr,
-        class: LitStr,
-        method: LitStr,
-    },
-    /// `Class::Method`, a method on a `libil2cpp::Type`
-    Method {
-        class: Path,
-        method: Path,
-        name: String,
-    },
-}
-
-/// The arguments of `#[affinity_hook(...)]`.
-pub struct HookArgs {
-    target: Target,
-    mod_id: Option<Expr>,
-    version: Option<Expr>,
-    before: Vec<Expr>,
-    after: Vec<Expr>,
-    is_final: bool,
-}
-
-impl Parse for HookArgs {
-    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        let target = if input.peek(LitStr) {
-            let namespace = input.parse()?;
-            input.parse::<Token![,]>()?;
-            let class = input.parse()?;
-            input.parse::<Token![,]>()?;
-            let method = input.parse()?;
-            Target::Names {
-                namespace,
-                class,
-                method,
-            }
-        } else {
-            let method: Path = input.parse()?;
-            let mut class = method.clone();
-            let last = class.segments.pop().map(|pair| pair.into_value().ident);
-            class.segments.pop_punct();
-            match last {
-                Some(name) if !class.segments.is_empty() => Target::Method {
-                    class,
-                    method,
-                    name: name.to_string(),
-                },
-                _ => {
-                    return Err(Error::new_spanned(
-                        method,
-                        "expected \"Namespace\", \"Class\", \"Method\" or a path such as `Class::Method`",
-                    ));
-                }
-            }
-        };
-
-        let mut args = Self {
-            target,
-            mod_id: None,
-            version: None,
-            before: Vec::new(),
-            after: Vec::new(),
-            is_final: false,
-        };
-
-        while !input.is_empty() {
-            input.parse::<Token![,]>()?;
-            if input.is_empty() {
-                break;
-            }
-            if let Some(token) = input.parse::<Option<Token![final]>>()? {
-                if args.is_final {
-                    return Err(Error::new_spanned(token, "duplicate `final`"));
-                }
-                args.is_final = true;
-                continue;
-            }
-
-            let key: Ident = input.parse()?;
-            input.parse::<Token![=]>()?;
-            let value: Expr = input.parse()?;
-            let slot = match key.to_string().as_str() {
-                "before" => {
-                    args.before.push(value);
-                    continue;
-                }
-                "after" => {
-                    args.after.push(value);
-                    continue;
-                }
-                "mod_id" => &mut args.mod_id,
-                "version" => &mut args.version,
-                other => {
-                    return Err(Error::new_spanned(
-                        &key,
-                        format!(
-                            "unknown argument `{other}`; expected `before`, `after`, `final`, `mod_id` or `version`"
-                        ),
-                    ));
-                }
-            };
-            if slot.is_some() {
-                return Err(Error::new_spanned(key, "duplicate argument"));
-            }
-            *slot = Some(value);
-        }
-
-        Ok(args)
-    }
-}
+use crate::args::{HookArgs, Target, needs_path};
 
 /// Whether `attr` is `#[affinity_hook]`, under any path.
 pub fn is_affinity_hook(attr: &Attribute) -> bool {
@@ -155,7 +42,7 @@ fn take_inject(attrs: &mut Vec<Attribute>) -> syn::Result<Option<Type>> {
     }
 }
 
-fn validate(item: &ItemFn) -> syn::Result<()> {
+fn validate(args: &HookArgs, item: &ItemFn) -> syn::Result<()> {
     let sig = &item.sig;
     if let Some(token) = &sig.constness {
         return Err(Error::new_spanned(
@@ -172,7 +59,7 @@ fn validate(item: &ItemFn) -> syn::Result<()> {
     if let Some(abi) = &sig.abi {
         return Err(Error::new_spanned(
             abi,
-            "remove the ABI: the macro generates the `extern \"C\"` function",
+            "remove the ABI: the macro generates the `extern \"C-unwind\"` function",
         ));
     }
     if !sig.generics.params.is_empty() || sig.generics.where_clause.is_some() {
@@ -201,14 +88,21 @@ fn validate(item: &ItemFn) -> syn::Result<()> {
                     "`this` must be the first parameter",
                 ));
             }
+            FnArg::Typed(arg) if has_attr(arg, "untyped") && matches!(args.target, Target::Names { .. }) => {
+                return Err(needs_path(arg));
+            }
             FnArg::Typed(_) => {}
         }
     }
     Ok(())
 }
 
+fn has_attr(arg: &PatType, name: &str) -> bool {
+    arg.attrs.iter().any(|a| a.path().is_ident(name))
+}
+
 fn is_this(arg: &PatType) -> bool {
-    matches!(&*arg.pat, Pat::Ident(pat) if pat.ident == "this")
+    matches!(&*arg.pat, Pat::Ident(pat) if pat.ident == "this") || has_attr(arg, "this")
 }
 
 fn upper_camel(name: &str) -> String {
@@ -226,7 +120,14 @@ fn upper_camel(name: &str) -> String {
 
 pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
     let inject = take_inject(&mut item.attrs)?;
-    validate(&item)?;
+    validate(&args, &item)?;
+    let method_check = method_check(&args, &item);
+    // `#[this]` and `#[untyped]` are only for this macro.
+    for input in &mut item.sig.inputs {
+        if let FnArg::Typed(arg) = input {
+            arg.attrs.retain(|a| !a.path().is_ident("this") && !a.path().is_ident("untyped"));
+        }
+    }
 
     let lapiz = quote!(::lapiz_rs);
     let il2cpp = quote!(::lapiz_rs::libil2cpp);
@@ -271,7 +172,7 @@ pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
     let ret_actual = quote!(<#ret as #il2cpp::Return>::Actual);
     let native_ty = {
         let this_actual = this_actual.iter();
-        quote!(extern "C" fn(#(#this_actual,)* #(#param_actuals,)* *const #il2cpp::MethodInfo) -> #ret_actual)
+        quote!(extern "C-unwind" fn(#(#this_actual,)* #(#param_actuals,)* *const #il2cpp::MethodInfo) -> #ret_actual)
     };
 
     // Native hook: convert arguments, run the body.
@@ -309,16 +210,6 @@ pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
             quote!(<#class as #il2cpp::Type>::CLASS_NAME),
             quote!(#name),
         ),
-    };
-    let method_check = match &args.target {
-        Target::Method { method, .. } => {
-            let this = this.iter();
-            Some(quote! {
-                #(#cfgs)*
-                const _: fn(#(#this,)* #(#params,)*) -> #ret = #method;
-            })
-        }
-        Target::Names { .. } => None,
     };
     let this_check = match this {
         Some(ty) => quote!(#ty),
@@ -369,11 +260,12 @@ pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
         #(#cfgs)*
         #[doc(hidden)]
         #[inline(never)]
-        extern "C" fn #hook_fn(
+        extern "C-unwind" fn #hook_fn(
             #hook_this_param
             #(#param_names: #param_actuals,)*
             method: *const #il2cpp::MethodInfo,
         ) -> #ret_actual {
+            let _abort_on_panic = #private::AbortOnPanic::new();
             let _method_scope = #private::enter(method);
             #(#others)*
             #unsafety fn inner(#inner_inputs) -> #ret #block
@@ -436,11 +328,14 @@ pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
                         #name_str,
                         #hook_fn as *const () as *mut ::std::ffi::c_void,
                         self.state.trampoline(),
-                        #mod_id,
+                        #lapiz::ModInfo::new(
+                            ::std::string::String::from(#mod_id),
+                            ::std::string::String::from(#version),
+                            0,
+                        ),
                         target,
                     )
                 }
-                .version(#version, 0)
                 #(.before(#before))*
                 #(.after(#after))*
                 #final_hook;
@@ -449,68 +344,88 @@ pub fn expand(args: HookArgs, mut item: ItemFn) -> syn::Result<TokenStream> {
             }
         }
 
+        #(#cfgs)*
         #method_check
+    })
+}
+
+/// Compares the hook's types with those of the method at compile time, like
+/// quest-hook-rs's `#[hook(Class::Method)]`.
+fn method_check(args: &HookArgs, item: &ItemFn) -> Option<TokenStream> {
+    let Target::Method { method, .. } = &args.target else {
+        return None;
+    };
+    if args.unchecked {
+        return None;
+    }
+    let signature = quote!(::lapiz_rs::affinity::__private::signature);
+
+    let mut types = Vec::new();
+    let mut vars = Vec::new();
+    let mut checks = Vec::new();
+    for (i, input) in item.sig.inputs.iter().enumerate() {
+        let FnArg::Typed(arg) = input else {
+            unreachable!("rejected by validate")
+        };
+        let ty = &arg.ty;
+        // Spanned like the type, so that errors point at it.
+        let var = format_ident!("m{i}", span = ty.span());
+        if !has_attr(arg, "untyped") {
+            let check = if is_this(arg) {
+                quote_spanned!(ty.span()=> check_this)
+            } else {
+                quote_spanned!(ty.span()=> check_parameter)
+            };
+            checks.push(quote_spanned!(ty.span()=> #signature::#check::<_, #ty>(#var);));
+        }
+        types.push(format_ident!("M{i}"));
+        vars.push(var);
+    }
+
+    // Without a `->` there is no type to point at.
+    let (return_ty, return_span) = match &item.sig.output {
+        ReturnType::Default => (quote!(()), item.sig.ident.span()),
+        ReturnType::Type(_, ty) => (quote!(#ty), ty.span()),
+    };
+    let return_var = format_ident!("r", span = return_span);
+    if !args.untyped_return {
+        checks.push(quote_spanned! {return_span=>
+            #signature::check_return::<_, #return_ty>(#return_var);
+        });
+    }
+
+    Some(quote! {
+        #[allow(unused_variables)]
+        const _: fn() = || {
+            use ::std::marker::PhantomData;
+
+            // Infers the types from the method.
+            fn signature<F, #(#types,)* R>(_: F) -> (#(PhantomData<#types>,)* PhantomData<R>)
+            where
+                F: ::std::ops::FnOnce(#(#types),*) -> R,
+            {
+                (#(PhantomData::<#types>,)* PhantomData)
+            }
+
+            let (#(#vars,)* #return_var) = signature(#method);
+            #(#checks)*
+        };
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{HookArgs, Target, upper_camel};
+    use super::{HookArgs, expand, upper_camel};
 
     fn parse(tokens: proc_macro2::TokenStream) -> syn::Result<HookArgs> {
         syn::parse2(tokens)
     }
 
     #[test]
-    fn parses_names_and_options() {
-        let args = parse(quote::quote!(
-            "",
-            "PauseController",
-            "Pause",
-            before = "a",
-            after = "b",
-            after = "c",
-            final,
-            mod_id = "m",
-            version = "1.0.0",
-        ))
-        .unwrap();
-        let Target::Names {
-            namespace,
-            class,
-            method,
-        } = &args.target
-        else {
-            panic!("expected names")
-        };
-        assert_eq!(
-            (namespace.value(), class.value(), method.value()),
-            ("".into(), "PauseController".into(), "Pause".into())
-        );
-        assert_eq!(args.before.len(), 1);
-        assert_eq!(args.after.len(), 2);
-        assert!(args.is_final);
-        let (mod_id, version) = (args.mod_id.unwrap(), args.version.unwrap());
-        assert_eq!(quote::quote!(#mod_id).to_string(), "\"m\"");
-        assert_eq!(quote::quote!(#version).to_string(), "\"1.0.0\"");
-    }
-
-    #[test]
-    fn parses_a_method_path() {
-        let args = parse(quote::quote!(game::PauseController::Pause)).unwrap();
-        let Target::Method { class, name, .. } = &args.target else {
-            panic!("expected a path")
-        };
-        assert_eq!(quote::quote!(#class).to_string(), "game :: PauseController");
-        assert_eq!(name, "Pause");
-    }
-
-    #[test]
-    fn rejects_bad_arguments() {
-        assert!(parse(quote::quote!(Pause)).is_err(), "a path needs a class");
-        assert!(parse(quote::quote!("", "C", "M", final, final)).is_err());
-        assert!(parse(quote::quote!("", "C", "M", mod_id = "a", mod_id = "b")).is_err());
-        assert!(parse(quote::quote!("", "C", "M", priority = "a")).is_err());
+    fn untyped_parameters_need_a_path() {
+        let item: syn::ItemFn = syn::parse_quote!(fn hook(#[untyped] value: i32) {});
+        assert!(expand(parse(quote::quote!("", "C", "M")).unwrap(), item.clone()).is_err());
+        assert!(expand(parse(quote::quote!(C::M)).unwrap(), item).is_ok());
     }
 
     #[test]

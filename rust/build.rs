@@ -23,7 +23,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if cfg!(feature = "link") && is_android {
         let libs = match env::var_os("LAPIZ_LIB_DIR") {
-            Some(dir) => manifest.join(dir),
+            Some(dir) => {
+                // The examples link paper, from Lapiz's own restore.
+                println!("cargo:rustc-link-search=native={}", manifest.join("../extern/libs").display());
+                manifest.join(dir)
+            }
             None => qpm::restore(&manifest, true)?.join("extern/libs"),
         };
         link(&libs)?;
@@ -40,17 +44,17 @@ fn generate_bindings(header: &Path, out: &Path, is_android: bool) -> Result<(), 
     let mut builder = bindgen::Builder::default()
         .generate_cstr(true)
         .header(header.to_str().ok_or("non-UTF-8 header path")?)
-        .allowlist_function("lapiz_.*|AutoRegister")
+        .allowlist_function("lapiz_.*")
         .allowlist_type("Lapiz.*|Il2Cpp.*")
         .allowlist_var("LAPIZ_.*")
-        // il2cpp types come from libil2cpp and Zenject types from
-        // crate::zenject, instead of opaque bindgen structs.
+        // il2cpp types come from libil2cpp and game types from bs_cordl, instead of opaque bindgen structs.
         .blocklist_type(
             "Il2CppClass|Il2CppObject|Il2CppArray|Il2CppReflectionType|MethodInfo\
              |LapizDiContainer|LapizSceneDecoratorContext|LapizInjectContext|LapizFromBinder\
              |LapizScopeConcreteIdArgConditionCopyNonLazyBinder\
              |LapizNameTransformScopeConcreteIdArgConditionCopyNonLazyBinder\
-             |LapizGameObjectCreationParameters",
+             |LapizGameObjectCreationParameters|LapizTransform|LapizSaberModelController\
+             |LapizInstallFn|LapizMutateFn|LapizInstantiatedFn|LapizSaberFactoryFn|LapizRedecorateFn",
         )
         .raw_line("pub use ::libil2cpp::{Il2CppClass, Il2CppObject, Il2CppReflectionType, MethodInfo};")
         .raw_line("/// `System.Object[]`, as Lapiz's `ArrayW<System::Object*>`.")
@@ -64,8 +68,28 @@ fn generate_bindings(header: &Path, out: &Path, is_android: bool) -> Result<(), 
              LapizNameTransformScopeConcreteIdArgConditionCopyNonLazyBinder, \
              GameObjectCreationParameters as LapizGameObjectCreationParameters};",
         )
+        .raw_line("pub use ::bs_cordl::UnityEngine::Transform as LapizTransform;")
+        .raw_line("pub use ::bs_cordl::GlobalNamespace::SaberModelController as LapizSaberModelController;")
+        // Rust values that the shim only passes back, so that both sides use
+        // typed pointers instead of void*.
+        .raw_line(
+            "pub use crate::callback::{InstallFn as LapizInstallFn, MutateFn as LapizMutateFn, \
+             InstantiatedFn as LapizInstantiatedFn, SaberFactoryFn as LapizSaberFactoryFn, \
+             RedecorateFn as LapizRedecorateFn};",
+        )
         .prepend_enum_name(false)
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()));
+
+    // Without `async` these Rust types do not exist, and bindgen makes opaque ones.
+    if cfg!(feature = "async") {
+        builder = builder
+            .blocklist_type(
+                "LapizTask|LapizIEnumerator|LapizEnumeratorState",
+            )
+            .raw_line("pub use ::bs_cordl::System::Threading::Tasks::Task as LapizTask;")
+            .raw_line("pub use ::bs_cordl::System::Collections::IEnumerator as LapizIEnumerator;")
+            .raw_line("pub use crate::coroutine::state::State as LapizEnumeratorState;");
+    }
 
     if is_android && let Some(sysroot) = env::var_os("CARGO_NDK_SYSROOT_PATH") {
         builder = builder.clang_arg(format!("--sysroot={}", Path::new(&sysroot).display()));

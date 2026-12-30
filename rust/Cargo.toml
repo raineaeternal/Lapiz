@@ -8,8 +8,41 @@ repository = "https://github.com/raineaeternal/lapiz"
 links = "lapiz"
 
 [dependencies]
+async-task = { version = "4.7", optional = true }
+atomic-waker = { version = "1.1", optional = true }
+# The game types in Lapiz's API. `async` enables more.
+bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag = "v4700.3.0", features = [
+    "SaberModelController",
+    "System+Exception",
+    "UnityEngine+Transform",
+    "Zenject+DiContainer",
+    "Zenject+FromBinder",
+    "Zenject+GameObjectCreationParameters",
+    "Zenject+IInstaller",
+    "Zenject+InjectContext",
+    "Zenject+NameTransformScopeConcreteIdArgConditionCopyNonLazyBinder",
+    "Zenject+SceneDecoratorContext",
+    "Zenject+ScopeConcreteIdArgConditionCopyNonLazyBinder",
+] }
 lapiz_rs_macros = { path = "macros", version = "0.1.0" }
-libil2cpp = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", branch = "master", package = "libil2cpp", features = ["il2cpp_v39"] }
+libil2cpp = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", package = "libil2cpp", features = [
+    "il2cpp_v39",
+] }
+# For its compile-time check of hook signatures. It needs a backend: `flamingo`,
+# which Lapiz uses too, or `retour` where that does not exist.
+quest_hook = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", default-features = false, features = [
+    "flamingo",
+    "il2cpp_v39",
+    "retour",
+] }
+# `ModInfo`. Mods that name the type must write this the same way, without a tag:
+# Cargo treats another one as a different crate.
+scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git", default-features = false }
+tokio = { version = "1", optional = true, default-features = false, features = [
+    "rt-multi-thread",
+    "time",
+    "net",
+] }
 
 [lib]
 crate-type = ["lib"]
@@ -18,21 +51,65 @@ crate-type = ["lib"]
 members = ["macros"]
 
 [features]
-default = ["link"]
+default = ["link", "async"]
 # Link liblapiz.so. Only takes effect when building for Android.
 link = []
+# `task`, `coroutine` and `exception`: async Rust on the Unity main thread,
+# C# `Task`s as futures, and Unity coroutines as `async fn`s. Enables the C#
+# types those modules need in `bs_cordl`.
+async = [
+    "dep:async-task",
+    "dep:atomic-waker",
+    "bs_cordl/System+Collections+IEnumerator",
+    "bs_cordl/System+Runtime+CompilerServices+TaskAwaiter",
+    "bs_cordl/System+Threading+Tasks+Task",
+    "bs_cordl/System+Threading+Tasks+Task_1",
+    "bs_cordl/System+Threading+Tasks+TaskCompletionSource_1",
+    "bs_cordl/System+Threading+Tasks+ValueTask",
+    "bs_cordl/System+Threading+Tasks+ValueTask_1",
+    "bs_cordl/UnityEngine+Coroutine",
+    "bs_cordl/UnityEngine+Debug",
+    "bs_cordl/UnityEngine+MonoBehaviour",
+    "bs_cordl/UnityEngine+WaitForEndOfFrame",
+    "bs_cordl/UnityEngine+WaitForFixedUpdate",
+    "bs_cordl/UnityEngine+WaitForSeconds",
+    "bs_cordl/UnityEngine+YieldInstruction",
+]
+# Adds `task::tokio_builder`, for Tokio runtimes whose threads are attached to
+# IL2CPP. The rest of `task` works with any runtime.
+tokio = ["async", "dep:tokio"]
 
 [build-dependencies]
 bindgen = { version = "0.72", default-features = false, features = ["runtime"] }
-quest_build_helper = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", branch = "master", package = "quest_build_helper" }
+quest_build_helper = { git = "https://github.com/QuestPackageManager/quest-hook-rs.git", package = "quest_build_helper" }
 
 # Each example is a complete mod (a cdylib with scotland2 entry points), so
-# they only build for Android; on other targets each compiles to nothing.
-# Build them with: cargo ndk -t arm64-v8a build --release --examples
+# only its `setup` export and logging are Android-specific; the rest compiles
+# on any target. Build the mods with:
+# cargo ndk -t arm64-v8a build --release --examples --features tokio
+[dev-dependencies]
+# Classes used by the examples and the documentation's.
+bs_cordl = { git = "https://github.com/QuestPackageManager/bs-cordl-rust.git", tag = "v4700.3.0", features = [
+    "BeatmapLevelDataVersion",
+    "BeatmapLevelsModel",
+    "BeatmapObjectsInstaller",
+    "CoreGameHUDController",
+    "GameNoteController",
+    "GameplayCoreSceneSetupData",
+    "PauseController",
+    "StandardGameplayInstaller",
+    "StandardLevelDetailViewController",
+    "System+Threading+CancellationToken",
+    "UnityEngine+Application",
+    "UnityEngine+Resources",
+    "UnityEngine+Time",
+    "UnityEngine+Vector3",
+] }
+log = "0.4"
+
+# Paper only exists on Android.
 [target.'cfg(target_os = "android")'.dev-dependencies]
-scotland2_rs = { git = "https://github.com/QuestPackageManager/scotland2_rs.git" }
-tracing = { version = "0.1", default-features = false, features = ["std"] }
-paranoid-android = "0.2"
+paper2_log = { git = "https://github.com/Fernthedev/paperlog.git" }
 
 [[example]]
 name = "zenjector"
@@ -45,3 +122,13 @@ crate-type = ["cdylib"]
 [[example]]
 name = "redecorate"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "async_tasks"
+crate-type = ["cdylib"]
+required-features = ["tokio"]
+
+[[example]]
+name = "coroutines"
+crate-type = ["cdylib"]
+required-features = ["tokio"]

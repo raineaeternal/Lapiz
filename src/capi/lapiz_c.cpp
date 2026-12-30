@@ -3,10 +3,20 @@
 #include "capi/lapiz_c.h"
 
 #include <exception>
+#include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "custom-types/coroutine.hpp"
+#include "custom-types/delegate.hpp"
+#include "System/Action.hpp"
+#include "System/Collections/IEnumerator.hpp"
+#include "System/Object.hpp"
+#include "System/Runtime/CompilerServices/TaskAwaiter.hpp"
+#include "System/Threading/Tasks/Task.hpp"
 
 #include "affinity/affinity.hpp"
 #include "AttributeRegistration.hpp"
@@ -14,6 +24,9 @@
 #include "objects/RedecoratorRegistration.hpp"
 #include "objects/TemplateRedecoratorRegistration.hpp"
 #include "sabers/SaberModelRegistration.hpp"
+#include "utilities/MainThreadExecutor.hpp"
+#include "utilities/PlayerLoop.hpp"
+#include "utilities/TaskQueue.hpp"
 #include "utilities/ZenjectExtensions.hpp"
 #include "zenject/Location.hpp"
 #include "zenject/Zenjector.hpp"
@@ -27,6 +40,14 @@
 using Lapiz::Zenject::Zenjector;
 using Lapiz::Zenject::ZenjectorCallback;
 using Lapiz::Objects::TemplateRedecoratorRegistration;
+using Lapiz::Utilities::MainThreadScopedExecutor;
+using Lapiz::Utilities::Runnable;
+using Lapiz::Utilities::UnityMainThreadExecutor;
+namespace PlayerLoop = Lapiz::Utilities::PlayerLoop;
+
+struct LapizTaskQueue {
+    std::shared_ptr<Lapiz::Utilities::TaskQueue> queue;
+};
 
 // The C API reaches members that C++ callers get through templates.
 struct Lapiz::CApi::Access {
@@ -126,8 +147,9 @@ ArrayW<System::Object*> params(Il2CppArray* array) {
 
 Il2CppClass* klass(Il2CppClass const* k) { return const_cast<Il2CppClass*>(k); }
 
-template <typename T>
-T* as(void* p) {
+// Between a handle in lapiz_c.h and the C++ type it stands for.
+template <typename T, typename Handle>
+T* as(Handle* p) {
     return reinterpret_cast<T*>(p);
 }
 
@@ -151,6 +173,20 @@ void bind_instance(::Zenject::DiContainer* container, T value) {
     container->Bind<T>()->FromInstance(value)->AsCached();
 }
 
+}  // namespace
+
+// ---- coroutines ---------------------------------------------------------------
+
+namespace {
+// Each step polls the Rust future once. Destroying the frame drops it.
+custom_types::Helpers::Coroutine run_future(std::shared_ptr<Owned<LapizEnumerator>> owned) {
+    Il2CppObject* current = nullptr;
+    while (owned->cb.move_next(owned->cb.user_data, &current)) {
+        // custom-types passes yielded values on as plain objects, so `current`
+        // need not be an IEnumerator.
+        co_yield as<System::Collections::IEnumerator>(current);
+    }
+}
 }  // namespace
 
 extern "C" {
@@ -483,6 +519,64 @@ LapizInjectedSlot* lapiz_injected_slot_new(void) {
 Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot) {
     if (!slot) return nullptr;
     return reinterpret_cast<const safe_ptr<Il2CppObject*>*>(slot)->unchecked_ptr();
+}
+
+// ---- async ------------------------------------------------------------------
+
+LapizTaskQueue* lapiz_unity_main_thread_executor(void) {
+    return guarded<LapizTaskQueue*>(nullptr, [] { return new LapizTaskQueue{UnityMainThreadExecutor::Queue()}; });
+}
+
+LapizTaskQueue* lapiz_main_thread_scoped_executor(LapizDiContainer* container, const char* mod_id,
+                                                  size_t mod_id_len) {
+    return guarded<LapizTaskQueue*>(nullptr, [&]() -> LapizTaskQueue* {
+        if (!require(container, "container")) return nullptr;
+        auto* executor = MainThreadScopedExecutor::Get(as<::Zenject::DiContainer>(container), view(mod_id, mod_id_len));
+        return new LapizTaskQueue{executor->queue};
+    });
+}
+
+// These two run inside wakers, so they leave the thread's last error alone.
+void lapiz_task_queue_push(const LapizTaskQueue* queue, LapizRunnable runnable) {
+    queue->queue->Push(Runnable(runnable));
+}
+
+void lapiz_task_queue_free(LapizTaskQueue* queue) { delete queue; }
+
+bool lapiz_frame_wait(LapizFrameMoment moment, LapizRunnable runnable) {
+    return guarded(false, [&] {
+        Runnable owned(runnable);
+        PlayerLoop::RequireSteps();
+        switch (moment) {
+            case LAPIZ_FRAME_FIXED_UPDATE: PlayerLoop::FixedUpdate().Wait(std::move(owned)); return true;
+            case LAPIZ_FRAME_END: PlayerLoop::EndOfFrame().Wait(std::move(owned)); return true;
+            default: throw std::invalid_argument("unknown moment in the frame");
+        }
+    });
+}
+
+bool lapiz_task_on_completed(LapizTask* task, LapizRunnable runnable) {
+    return guarded(false, [&] {
+        // Shared, because std::function must be copyable.
+        auto owned = std::make_shared<Runnable>(runnable);
+        std::function<void()> resume = [owned] { std::move(*owned).Run(); };
+        if (!require(task, "task")) return false;
+        // What `await task.ConfigureAwait(false)` does: resume on any thread,
+        // without capturing the caller's context.
+        System::Runtime::CompilerServices::TaskAwaiter::OnCompletedInternal(
+            as<System::Threading::Tasks::Task>(task),
+            custom_types::MakeDelegate<System::Action*>(resume),
+            /*continueOnCapturedContext=*/false,
+            /*flowExecutionContext=*/false);
+        return true;
+    });
+}
+
+LapizIEnumerator* lapiz_enumerator_new(LapizEnumerator enumerator) {
+    return guarded<LapizIEnumerator*>(nullptr, [&] {
+        auto coroutine = custom_types::Helpers::CoroutineHelper::New(run_future(own(enumerator)));
+        return as<LapizIEnumerator>(static_cast<System::Collections::IEnumerator*>(coroutine));
+    });
 }
 
 }  // extern "C"

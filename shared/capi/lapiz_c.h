@@ -51,6 +51,9 @@ typedef struct LapizRedecoratorRegistration LapizRedecoratorRegistration; /* Lap
 typedef struct LapizObjectStateContainer LapizObjectStateContainer;       /* native, owned by the caller */
 typedef struct LapizHookHandle LapizHookHandle;                           /* Lapiz.Affinity.HookHandle */
 typedef struct LapizInjectedSlot LapizInjectedSlot;                       /* native safe_ptr<Il2CppObject*> */
+typedef struct LapizTask LapizTask;                                       /* System.Threading.Tasks.Task */
+typedef struct LapizIEnumerator LapizIEnumerator;                         /* System.Collections.IEnumerator */
+typedef struct LapizTaskQueue LapizTaskQueue;                             /* native, owned by the caller */
 
 /* ---- Lapiz::Zenject::Location (bit flags) ------------------------------- */
 
@@ -71,37 +74,59 @@ typedef int32_t LapizLocation;
 
 /* ---- callbacks ---------------------------------------------------------- */
 
-typedef void (*LapizDropFn)(void* user_data);
+/* The Rust values behind the callbacks. Only Rust looks inside them. */
+typedef struct LapizInstallFn LapizInstallFn;
+typedef struct LapizMutateFn LapizMutateFn;
+typedef struct LapizInstantiatedFn LapizInstantiatedFn;
+typedef struct LapizSaberFactoryFn LapizSaberFactoryFn;
+typedef struct LapizRedecorateFn LapizRedecorateFn;
+typedef struct LapizEnumeratorState LapizEnumeratorState;
 
 typedef struct LapizInstallCallback {
-    void (*invoke)(void* user_data, LapizDiContainer* container);
-    void* user_data;
-    LapizDropFn drop;
+    void (*invoke)(LapizInstallFn* user_data, LapizDiContainer* container);
+    LapizInstallFn* user_data;
+    void (*drop)(LapizInstallFn* user_data);
 } LapizInstallCallback;
 
 typedef struct LapizMutateCallback {
-    void (*invoke)(void* user_data, LapizSceneDecoratorContext* context, Il2CppObject* instance);
-    void* user_data;
-    LapizDropFn drop;
+    void (*invoke)(LapizMutateFn* user_data, LapizSceneDecoratorContext* context, Il2CppObject* instance);
+    LapizMutateFn* user_data;
+    void (*drop)(LapizMutateFn* user_data);
 } LapizMutateCallback;
 
 typedef struct LapizInstantiatedCallback {
-    void (*invoke)(void* user_data, LapizInjectContext* context, Il2CppObject* instance);
-    void* user_data;
-    LapizDropFn drop;
+    void (*invoke)(LapizInstantiatedFn* user_data, LapizInjectContext* context, Il2CppObject* instance);
+    LapizInstantiatedFn* user_data;
+    void (*drop)(LapizInstantiatedFn* user_data);
 } LapizInstantiatedCallback;
 
 typedef struct LapizSaberModelFactory {
-    LapizSaberModelController* (*invoke)(void* user_data);
-    void* user_data;
-    LapizDropFn drop;
+    LapizSaberModelController* (*invoke)(LapizSaberFactoryFn* user_data);
+    LapizSaberFactoryFn* user_data;
+    void (*drop)(LapizSaberFactoryFn* user_data);
 } LapizSaberModelFactory;
 
 typedef struct LapizRedecorateCallback {
-    Il2CppObject* (*invoke)(void* user_data, Il2CppObject* prefab);
-    void* user_data;
-    LapizDropFn drop;
+    Il2CppObject* (*invoke)(LapizRedecorateFn* user_data, Il2CppObject* prefab);
+    LapizRedecorateFn* user_data;
+    void (*drop)(LapizRedecorateFn* user_data);
 } LapizRedecorateCallback;
+
+/* A Rust future as the body of a C# coroutine. */
+typedef struct LapizEnumerator {
+    /* Returns false at the end, and otherwise sets `*current` to what to yield. */
+    bool (*move_next)(LapizEnumeratorState* user_data, Il2CppObject** current);
+    LapizEnumeratorState* user_data;
+    void (*drop)(LapizEnumeratorState* user_data); /* on any thread */
+} LapizEnumerator;
+
+/* Work that runs at most once. Lapiz calls exactly one of `run` and `drop`, which
+ * frees `user_data`. `drop` can run on any thread. */
+typedef struct LapizRunnable {
+    void (*run)(void* user_data);
+    void (*drop)(void* user_data);
+    void* user_data;
+} LapizRunnable;
 
 /* ---- errors ------------------------------------------------------------- */
 
@@ -258,6 +283,52 @@ LAPIZ_EXPORT LapizInjectedSlot* lapiz_injected_slot_new(void);
 
 /* The injected object, or NULL while the hook is not installed. */
 LAPIZ_EXPORT Il2CppObject* lapiz_injected_slot_get(const LapizInjectedSlot* slot);
+
+/* ---- async -------------------------------------------------------------- */
+
+/* Lapiz has two executors, which run what mods push to their queues on the main
+ * thread. Mods never see each other's work, so they can be built with different
+ * languages and versions.
+ *
+ * Both functions give a new handle to a queue, which any thread may use. Free it with
+ * lapiz_task_queue_free. NULL on error. */
+
+/* The global executor, Lapiz.Utilities.UnityMainThreadExecutor. Unity's player loop
+ * runs it, from Lapiz's late_load until the game exits, so also through a soft
+ * restart. Call from any thread. */
+LAPIZ_EXPORT LapizTaskQueue* lapiz_unity_main_thread_executor(void);
+
+/* The mod's own executor in `container`, Lapiz.Utilities.MainThreadScopedExecutor.
+ * Zenject ticks it, and it drops its work when that container is disposed. Each
+ * container and mod has its own, bound on first use with `mod_id` as its Zenject id, so
+ * call this first from a Zenject install callback. */
+LAPIZ_EXPORT LapizTaskQueue* lapiz_main_thread_scoped_executor(LapizDiContainer* container,
+                                                               const char* mod_id, size_t mod_id_len);
+
+/* Runs `runnable` on the main thread, on the next frame. Drops it if a scoped
+ * executor's container was disposed, or is before then. Call from any thread. Does
+ * not change lapiz_last_error. */
+LAPIZ_EXPORT void lapiz_task_queue_push(const LapizTaskQueue* queue, LapizRunnable runnable);
+
+/* Frees the handle. What was pushed still runs. */
+LAPIZ_EXPORT void lapiz_task_queue_free(LapizTaskQueue* queue);
+
+typedef uint32_t LapizFrameMoment;
+
+#define LAPIZ_FRAME_FIXED_UPDATE 0 /* after a physics step, like WaitForFixedUpdate */
+#define LAPIZ_FRAME_END 1          /* once the frame is rendered, like WaitForEndOfFrame */
+
+/* Runs `runnable` the next time that Unity reaches `moment`, and right after it
+ * what it pushed to a task queue. Before Lapiz's late_load, this waits for that. Fails
+ * if Lapiz could not add to the player loop. Call from any thread. */
+LAPIZ_EXPORT bool lapiz_frame_wait(LapizFrameMoment moment, LapizRunnable runnable);
+
+/* Runs `runnable` when `task` completes, on whichever thread C# picks.
+ * Also works if it has already completed. */
+LAPIZ_EXPORT bool lapiz_task_on_completed(LapizTask* task, LapizRunnable runnable);
+
+/* A new C# coroutine that runs `enumerator`, which it owns. NULL on error. */
+LAPIZ_EXPORT LapizIEnumerator* lapiz_enumerator_new(LapizEnumerator enumerator);
 
 #ifdef __cplusplus
 }
