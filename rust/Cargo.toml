@@ -52,8 +52,9 @@ members = ["macros"]
 
 [features]
 default = ["link", "async"]
-# Link liblapiz.so. Only takes effect when building for Android.
-link = []
+# Link liblapiz.so, and libflamingo.so for quest_hook. Only takes effect when
+# building for Android.
+link = ["quest_hook/flamingo_link"]
 # `task`, `coroutine` and `exception`: async Rust on the Unity main thread,
 # C# `Task`s as futures, and Unity coroutines as `async fn`s. Enables the C#
 # types those modules need in `bs_cordl`.

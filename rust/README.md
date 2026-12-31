@@ -14,7 +14,7 @@ Lapiz's API is C++: its exported functions take `std::function`, `std::string` a
 2. **`lapiz_rs::lapiz_raw`**: bindgen output for `lapiz_c.h`.
 3. **The crate root**: typed wrappers (`Zenjector`, `Location`, `SaberModelRegistration`, `RedecoratorRegistration`, `ObjectStateContainer`, `extensions`, `affinity`) built on quest-hook-rs's [`libil2cpp`](https://github.com/QuestPackageManager/quest-hook-rs), which the crate re-exports as `lapiz_rs::libil2cpp`. Where Lapiz's C++ API takes a template parameter, the Rust API takes a `libil2cpp::Type`, and Lapiz's compile-time constraints (such as "is a `Zenject.IInstaller`") are the traits in `class`, checked at compile time too. Game types, such as `zenject::DiContainer`, are those of [`bs_cordl`](https://github.com/QuestPackageManager/bs-cordl-rust), which the crate re-exports too, so you can call their C# methods. Lapiz is a mod that the modloader starts, so your mod has nothing to initialize.
 
-`build.rs` generates the bindings from the header in this repo. When building for Android it also links `liblapiz.so`, which it gets from `qpm2 restore` of the Lapiz version in [`qpm2.json`](qpm2.json). On other targets it only generates bindings, so `cargo check`, `cargo doc` and the unit tests work on a desktop. scotland2_rs, which has `ModInfo`, still runs `qpm2 restore` there, unless `SCOTLAND2_EXTERN_DIR` names an existing `extern`.
+`build.rs` generates the bindings from the header in this repo. When building for Android it also links `liblapiz.so`, which it gets from `qpm2 restore` of the Lapiz version in [`qpm2.json`](qpm2.json). On other targets it only generates bindings, so `cargo check`, `cargo doc` and the unit tests work on a desktop. scotland2_rs, which has `ModInfo`, still runs `qpm2 restore` there, unless `SCOTLAND2_EXTERN_DIR` or `QPM_EXTERN` names an existing `extern`.
 
 ## Requirements
 
@@ -45,7 +45,7 @@ Changing the C API means editing `shared/capi/lapiz_c.h`, `src/capi/lapiz_c.cpp`
 
 | Feature | Effect |
 | --- | --- |
-| `link` (default) | Links `liblapiz.so`. Only takes effect on Android. |
+| `link` (default) | Links `liblapiz.so`, and the `libflamingo.so` that quest-hook-rs uses. Only takes effect on Android. Without it, link both yourself. |
 | `async` (default) | The `task`, `coroutine` and `exception` modules, and the C# types they need in `bs_cordl`. |
 | `tokio` | `task::tokio_builder`, for a Tokio runtime whose threads are attached to IL2CPP. Implies `async`. |
 
